@@ -106,7 +106,9 @@ async function main() {
   const out = arg("--out") ?? mkdtempSync(join(tmpdir(), "audition-"))
   mkdirSync(out, { recursive: true })
 
-  const candidate = flag("--from-clips") ? await fromClips(arg("--from-clips")!, arg("--label", "candidate")!, stt, voice) : await render(server, stt, voice, out, "candidate")
+  const clips = flag("--from-clips") ? resolve(arg("--from-clips")!) : undefined
+  const label = arg("--label", "candidate")!
+  const candidate = clips ? await fromClips(clips, label, stt, voice) : await render(server, stt, voice, out, "candidate")
   writeFileSync(join(out, "candidate.json"), JSON.stringify(candidate, null, 2) + "\n")
 
   if (flag("--write-baseline")) {
@@ -128,10 +130,9 @@ async function main() {
     console.log(`Audition FAILED: ${voice} no longer matches its approved baseline. Clips: ${out}`)
     return 1
   }
-  const clips = flag("--from-clips") ? resolve(arg("--from-clips")!) : undefined
   // Single-quote the clip dir and label for the shell; only "$i" stays live so the loop picks each line.
   const sq = (v: string) => `'${v.replaceAll("'", `'\\''`)}'`
-  const candidateClip = clips ? `${sq(clips + "/")}"$i"${sq(`-${arg("--label", "candidate")}.wav`)}` : undefined
+  const candidateClip = clips ? `${sq(clips + "/")}"$i"${sq(`-${label}.wav`)}` : undefined
   const play = writePlayScript(out, !!reference, candidateClip)
   console.log(`Audition passed the numbers. Final gate is Keegan's ear: ${play}`)
   return 0

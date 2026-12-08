@@ -27,10 +27,11 @@ SOURCE_DIR="${AGENT_VOICE_SOURCE_DIR:-}"
 TEST_MODE="${AGENT_VOICE_TEST_MODE:-0}"
 CODEX_CONFIG_MODE="${AGENT_VOICE_INSTALL_CODEX_CONFIG:-ask}"
 INSTALL_SERVICE=1
+START_SERVICE=1
 
 usage() {
   cat <<'USAGE'
-Usage: install.sh [--dry-run] [--source-dir PATH] [--ref REF] [--archive-sha256 SHA256] [--codex-config|--no-codex-config] [--no-service]
+Usage: install.sh [--dry-run] [--source-dir PATH] [--ref REF] [--archive-sha256 SHA256] [--codex-config|--no-codex-config] [--no-service|--no-start]
 USAGE
 }
 
@@ -66,6 +67,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-service)
       INSTALL_SERVICE=0
+      shift
+      ;;
+    --no-start)
+      # Write the LaunchAgent but leave it stopped (setup starts it after verifying the model).
+      START_SERVICE=0
       shift
       ;;
     -h|--help)
@@ -502,7 +508,7 @@ esac
 
 remove_legacy_artifacts
 
-if [[ "$INSTALL_SERVICE" -eq 1 && "$TEST_MODE" != "1" && "$DRY_RUN" -ne 1 ]]; then
+if [[ "$INSTALL_SERVICE" -eq 1 && "$START_SERVICE" -eq 1 && "$TEST_MODE" != "1" && "$DRY_RUN" -ne 1 ]]; then
   start_launchd_service
 fi
 

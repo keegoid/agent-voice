@@ -1031,7 +1031,7 @@ def _env_flag(name: str, default: bool) -> bool:
 
 
 def _notify_default_voice() -> str:
-    configured = os.getenv("AGENT_VOICE_NOTIFY_DEFAULT_VOICE") or "chesapeake_balanced"
+    configured = resolve_voice(os.getenv("AGENT_VOICE_NOTIFY_DEFAULT_VOICE") or "chesapeake_balanced")
     return configured if configured in VOICE_DESIGNS else "chesapeake_balanced"
 
 
@@ -1292,7 +1292,7 @@ def _generate_and_play_notification_audio(
 ) -> None:
     speech_text = _apply_pronunciations(text)
     custom_instruct = instruct.strip() if instruct else ""
-    voice_design = custom_instruct or VOICE_DESIGNS.get(resolve_voice(voice)) or ""
+    voice_design = custom_instruct or VOICE_DESIGNS.get(voice) or ""
     if not voice_design:
         raise RuntimeError(f"Unknown voice '{voice}'")
 
@@ -1530,7 +1530,7 @@ def health() -> dict[str, object]:
         "stt_model_id": STT_MODEL_ID,
         "stt_processor_id": STT_PROCESSOR_ID,
         "voices": list(VOICE_DESIGNS.keys()),
-        "voice_aliases": dict(RETIRED_VOICE_ALIASES),
+        "voice_aliases": RETIRED_VOICE_ALIASES,
     }
 
 
