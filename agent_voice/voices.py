@@ -44,3 +44,30 @@ VOICE_DESIGNS: dict[str, str] = {
     "cool_street_deadpan": _COOL_STREET_DEADPAN,
     "fig_warm_deadpan": _FIG_WARM_DEADPAN,
 }
+
+# Presets retired on 2026-12-08 (the public catalog is the four voices above).
+# A stored config that still names one gets the nearest public voice instead of
+# an error; these names are accepted but never listed as voices.
+RETIRED_VOICE_ALIASES: dict[str, str] = {
+    "anime_genki": "chesapeake_balanced_female",
+    "anime_villain": "chesapeake_balanced_female",
+    "anime_sultry": "chesapeake_balanced_female",
+    "anime_energetic": "chesapeake_balanced_female",
+    "anime_whisper": "chesapeake_balanced_female",
+    "peng_mythic": "chesapeake_balanced_female",
+    "warm_wisdom": "chesapeake_balanced_female",
+    "sultry_commanding": "chesapeake_balanced_female",
+    "cool_figment_rain": "cool_street_deadpan",
+    "cyberpunk_cool": "cool_street_deadpan",
+    "questline_deadpan": "cool_street_deadpan",
+    "cyberpunk_cool_male": "chesapeake_balanced",
+    "male_boardroom_baritone": "chesapeake_balanced",
+    "male_market_floor_tenor": "chesapeake_balanced",
+    "male_editorial_bass": "chesapeake_balanced",
+    "male_mission_control_commander": "chesapeake_balanced",
+}
+
+
+def resolve_voice(name: str) -> str:
+    """Map a retired preset name to its public replacement; other names pass through."""
+    return RETIRED_VOICE_ALIASES.get(name, name)

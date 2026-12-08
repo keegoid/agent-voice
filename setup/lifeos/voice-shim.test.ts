@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { spawn } from "node:child_process"
-import { createShim, spokenText } from "./voice-shim"
+import { createShim, spokenText, SUMMARY_AFPLAY_PATTERN } from "./voice-shim"
 
 const post = (path: string, body?: unknown) =>
   new Request(`http://127.0.0.1${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) })
@@ -59,4 +59,12 @@ test("health reports the engine; unknown paths 404", async () => {
   const shim = createShim({ speak: () => spawn("true") })
   expect(await (await shim.handle(new Request("http://127.0.0.1/health"))).json()).toMatchObject({ ok: true, engine: "agent-voice" })
   expect((await shim.handle(new Request("http://127.0.0.1/nope"))).status).toBe(404)
+})
+
+test("stop only targets agent-voice-summary's own afplay", () => {
+  const re = new RegExp(SUMMARY_AFPLAY_PATTERN)
+  expect(re.test("/usr/bin/afplay /var/folders/xz/T/agent-voice-summary.Ab12Cd/summary.wav")).toBe(true)
+  expect(re.test("/usr/bin/afplay /tmp/agent-voice-summary.XyZ987/summary.wav")).toBe(true)
+  expect(re.test("/usr/bin/afplay /Users/me/Music/song.mp3")).toBe(false)
+  expect(re.test("/usr/bin/afplay /tmp/other/summary.wav")).toBe(false)
 })

@@ -29,14 +29,17 @@ export function spokenText(raw: string): string {
     .trim()
 }
 
+/** pkill -f pattern for the afplay that agent-voice-summary starts on its mktemp WAV. */
+export const SUMMARY_AFPLAY_PATTERN = "afplay .*/agent-voice-summary\\.[A-Za-z0-9]+/summary\\.wav$"
+
 export type Speaker = (text: string) => ChildProcess
 
 export function createShim(opts: { speak: Speaker; log?: (line: string) => void; silence?: () => void }) {
   const log = opts.log ?? (() => {})
   // agent-voice-summary runs afplay in its own session, so ending our process
-  // group leaves the audio playing; stop also ends afplay itself. Only one
-  // voice plays at a time (agent-speak's lock), and stop means "be quiet".
-  const silence = opts.silence ?? (() => { try { spawn("pkill", ["-x", "afplay"], { stdio: "ignore" }) } catch {} })
+  // group leaves the audio playing; stop also ends that afplay. Only afplay
+  // playing agent-voice-summary's own temp WAV is stopped, never other audio.
+  const silence = opts.silence ?? (() => { try { spawn("pkill", ["-f", SUMMARY_AFPLAY_PATTERN], { stdio: "ignore" }) } catch {} })
   const queue: string[] = []
   let current: ChildProcess | null = null
   let draining = false

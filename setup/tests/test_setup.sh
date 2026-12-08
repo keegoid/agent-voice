@@ -382,4 +382,24 @@ grep -Fq 'set-json' "$lifeos_root/dry.out"
 grep -Fq 'daidentity.startupCatchphrase Hi.' "$lifeos_root/dry.out"
 ! grep -Eq 'git clone|install.sh|huggingface' "$lifeos_root/dry.out"
 
+# Review fixes (PR #27): sibling hooks survive, snapshots reject unverified files, dry runs use a private temp dir.
+review_root="$(mktemp -d)"
+REVIEW_ROOT="$review_root" SETUP_PATH="$SETUP" bash <<'TEST'
+set -euo pipefail
+source "$SETUP_PATH"
+TEMP_ROOT="$REVIEW_ROOT"; DRY_RUN=0
+CLAUDE_SETTINGS="$REVIEW_ROOT/settings.json"
+mine="\"$AGENT_VOICE_SESSION\" start"
+jq -n --arg mine "$mine" '{hooks: {SessionStart: [{hooks: [{type: "command", command: $mine}, {type: "command", command: "other-tool start"}]}]}}' >"$CLAUDE_SETTINGS"
+SERVICE_MODE="launchd"; configure_claude_session_hook
+jq -e '.hooks.SessionStart == [{hooks: [{type: "command", command: "other-tool start"}]}]' "$CLAUDE_SETTINGS" >/dev/null
+jq -n --arg mine "\"$AGENT_SPEAK\" ''\'''old''\'''" '{hooks: {SessionStart: [{matcher: "startup", hooks: [{type: "command", command: $mine}, {type: "command", command: "keep-me"}]}]}}' >"$CLAUDE_SETTINGS"
+STARTUP_PHRASE=""; configure_claude_startup_hook
+jq -e '.hooks.SessionStart == [{matcher: "startup", hooks: [{type: "command", command: "keep-me"}]}]' "$CLAUDE_SETTINGS" >/dev/null
+snap="$REVIEW_ROOT/snapshot"; mkdir -p "$snap"; printf x >"$snap/model.safetensors"
+if verify_hugging_face_snapshot python3 "$snap" 2>/dev/null; then echo "regular snapshot file accepted" >&2; exit 1; fi
+TEST
+rm -rf "$review_root"
+! grep -Fq 'agent-voice-setup-dry-run' "$SETUP"
+
 printf 'setup tests passed\n'

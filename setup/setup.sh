@@ -571,6 +571,8 @@ def file_digest(path: Path, algorithm: str, git_blob: bool = False) -> str:
 checked = 0
 for entry in sorted(snapshot.rglob("*")):
     if not entry.is_symlink():
+        if entry.is_file():
+            raise SystemExit(f"unverified regular file in model snapshot: {entry}")
         continue
     blob = entry.resolve(strict=True)
     expected = blob.name
@@ -737,10 +739,8 @@ configure_claude_session_hook() {
     .hooks = (.hooks // {})
     | .hooks.SessionStart = (
         [(.hooks.SessionStart // [])[]
-          | select(
-              ([.hooks[]? | select(.type? == "command") | .command?]
-                | index($command)) == null
-            )
+          | .hooks = [(.hooks // [])[] | select(((.type? == "command") and (.command? == $command)) | not)]
+          | select((.hooks | length) > 0)
         ]
       )
     | if $mode == "session"
@@ -784,10 +784,11 @@ configure_claude_startup_hook() {
     .hooks = (.hooks // {})
     | .hooks.SessionStart = (
         [(.hooks.SessionStart // [])[]
-          | select(
-              .matcher? != "startup"
-              or (([.hooks[]? | .command? // ""] | map(contains($quoted) or startswith($bare)) | any) | not)
-            )
+          | if .matcher? == "startup"
+            then .hooks = [(.hooks // [])[] | select(((.command? // "") | (contains($quoted) or startswith($bare))) | not)]
+            else .
+            end
+          | select((.hooks | length) > 0)
         ]
       )
     | if $phrase != ""
@@ -929,12 +930,21 @@ install_voice_shim() {
   domain="gui/$(id -u)"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     would install -m 644 "$LIFEOS_SOURCE/voice-shim.ts" "$LIFEOS_SOURCE/voice-patches.ts" "$LIFEOS_STATE/"
-    would write "$VOICE_SHIM_PLIST" "voice=$SELECTED_VOICE"
-    would launchctl bootstrap "$domain" "$VOICE_SHIM_PLIST"
+    if [[ "$SERVICE_MODE" == "launchd" ]]; then
+      would write "$VOICE_SHIM_PLIST" "voice=$SELECTED_VOICE"
+      would launchctl bootstrap "$domain" "$VOICE_SHIM_PLIST"
+    else
+      would skip-voice-shim-launchagent "$SERVICE_MODE"
+    fi
     return 0
   fi
-  mkdir -p "$LIFEOS_STATE" "$STATE_DIR/logs" "$(dirname "$VOICE_SHIM_PLIST")"
+  mkdir -p "$LIFEOS_STATE" "$STATE_DIR/logs"
   install -m 644 "$LIFEOS_SOURCE/voice-shim.ts" "$LIFEOS_SOURCE/voice-patches.ts" "$LIFEOS_STATE/"
+  if [[ "$SERVICE_MODE" != "launchd" ]]; then
+    say "Service mode $SERVICE_MODE: no voice-shim LaunchAgent. For LifeOS speech, run: AGENT_VOICE_VOICE=$SELECTED_VOICE bun $LIFEOS_STATE/voice-shim.ts"
+    return 0
+  fi
+  mkdir -p "$(dirname "$VOICE_SHIM_PLIST")"
   rendered="$(mktemp "$TEMP_ROOT/voice-shim-plist.XXXXXX")"
   render_voice_shim_plist "$bun_path" >"$rendered"
   plutil -lint "$rendered" >/dev/null || die "rendered voice shim plist is invalid"
@@ -1195,11 +1205,8 @@ main() {
   select_agent_identity
   require_platform
   trap cleanup EXIT
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    TEMP_ROOT="${TMPDIR:-/tmp}/agent-voice-setup-dry-run"
-  else
-    TEMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/agent-voice-setup.XXXXXX")"
-  fi
+  # Dry runs get a private temp dir too, so cleanup never deletes a predictable path.
+  TEMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/agent-voice-setup.XXXXXX")"
 
   if [[ "$LIFEOS_ONLY" -eq 1 ]]; then
     [[ -f "$LIFEOS_LAUNCHER" ]] || die "LifeOS not found at $CLAUDE_DIR (no $LIFEOS_LAUNCHER)"

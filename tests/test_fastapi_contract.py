@@ -1593,3 +1593,29 @@ def test_transcription_accepts_upload_at_size_limit(monkeypatch: pytest.MonkeyPa
     assert response.status_code == 200
     lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
     assert lines == [{"text": "limit ok"}]
+
+
+def test_speech_accepts_retired_voice_name_as_its_public_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = locate_fastapi_app()
+    seen: list[str] = []
+
+    def fake_generation(*_args: Any, **kwargs: Any) -> bytes:
+        seen.append(kwargs["instruct"])
+        metrics = kwargs["metrics"]
+        metrics.audio_seconds = 1.0
+        metrics.segment_count = 1
+        return b"RIFFfakeWAVEfmt "
+
+    patch_generation(monkeypatch, app, fake_generation)
+    client = TestClient(app)
+    response = client.post(
+        "/v1/audio/speech",
+        json={"input": "hello", "voice": "cyberpunk_cool", "response_format": "wav"},
+    )
+    assert response.status_code == 200
+    from agent_voice.voices import VOICE_DESIGNS
+
+    assert seen == [VOICE_DESIGNS["cool_street_deadpan"]]
+    health = client.get("/v1/health").json()
+    assert "cyberpunk_cool" not in health["voices"]
+    assert health["voice_aliases"]["cyberpunk_cool"] == "cool_street_deadpan"

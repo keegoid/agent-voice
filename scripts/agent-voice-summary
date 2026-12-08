@@ -144,7 +144,7 @@ if jq -e '.muted == true' >/dev/null <<<"$health"; then
   exit 0
 fi
 
-if [[ -z "$instruct" ]] && ! jq -e --arg voice "$voice" '.voices | index($voice)' >/dev/null <<<"$health"; then
+if [[ -z "$instruct" ]] && ! jq -e --arg voice "$voice" '((.voices | index($voice)) != null) or ((.voice_aliases // {}) | has($voice))' >/dev/null <<<"$health"; then
   voices="$(jq -r '.voices | join(", ")' <<<"$health")"
   echo "Unknown voice '$voice'. Available: $voices" >&2
   exit 1

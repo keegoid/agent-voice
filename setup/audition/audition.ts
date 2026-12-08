@@ -15,7 +15,7 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, chmodSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { compare, type Audition, type LineMetrics } from "./gate"
 import { decodeWav, pitchStats, seconds, wer } from "./metrics"
 
@@ -86,11 +86,12 @@ async function fromClips(dir: string, label: string, stt: string, voice: string)
   return { voice, created_at: new Date().toISOString(), lines }
 }
 
-function writePlayScript(out: string, hasReference: boolean): string {
+// candidate is the clip path for line $i: rendered clips live in out/, --from-clips clips stay where they are.
+function writePlayScript(out: string, hasReference: boolean, candidate = '"$i-candidate.wav"'): string {
   const path = join(out, "play.sh")
   const body = hasReference
-    ? `for i in 01 02 03 04 05 06 07 08; do say -r 220 "Line $i. A."; afplay "$i-reference.wav"; say -r 220 "B."; afplay "$i-candidate.wav"; done`
-    : `for i in 01 02 03 04 05 06 07 08; do say -r 220 "Line $i."; afplay "$i-candidate.wav"; done`
+    ? `for i in 01 02 03 04 05 06 07 08; do say -r 220 "Line $i. A."; afplay "$i-reference.wav"; say -r 220 "B."; afplay ${candidate}; done`
+    : `for i in 01 02 03 04 05 06 07 08; do say -r 220 "Line $i."; afplay ${candidate}; done`
   writeFileSync(path, `#!/bin/bash\n# A = current approved voice, B = candidate.\ncd "$(dirname "$0")" || exit 1\n${body}\n`)
   chmodSync(path, 0o755)
   return path
@@ -127,7 +128,10 @@ async function main() {
     console.log(`Audition FAILED: ${voice} no longer matches its approved baseline. Clips: ${out}`)
     return 1
   }
-  const play = writePlayScript(out, !!reference)
+  const clips = flag("--from-clips") ? resolve(arg("--from-clips")!) : undefined
+  // Quote the clip path for the shell; $i stays live so the loop picks each line.
+  const candidateClip = clips ? `"${clips.replaceAll("\"", "\\\"")}/$i-${arg("--label", "candidate")}.wav"` : undefined
+  const play = writePlayScript(out, !!reference, candidateClip)
   console.log(`Audition passed the numbers. Final gate is Keegan's ear: ${play}`)
   return 0
 }
