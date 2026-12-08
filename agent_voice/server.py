@@ -34,7 +34,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import mute_state
-from .voices import VOICE_DESIGNS
+from .voices import RETIRED_VOICE_ALIASES, VOICE_DESIGNS, resolve_voice
 
 TTS_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 STT_MODEL_ID = "mlx-community/whisper-large-v3-mlx"
@@ -1272,6 +1272,8 @@ def _play_audio_bytes(wav_bytes: bytes) -> None:
 
 def _resolve_notify_voice(payload: NotifyPayload) -> tuple[str, bool]:
     requested = payload.voice_id or payload.voice_name
+    if requested:
+        requested = resolve_voice(requested)
     custom_instruct = payload.instruct.strip() if payload.instruct else ""
     if requested and (requested in VOICE_DESIGNS or custom_instruct):
         return requested, False
@@ -1290,7 +1292,7 @@ def _generate_and_play_notification_audio(
 ) -> None:
     speech_text = _apply_pronunciations(text)
     custom_instruct = instruct.strip() if instruct else ""
-    voice_design = custom_instruct or VOICE_DESIGNS.get(voice) or ""
+    voice_design = custom_instruct or VOICE_DESIGNS.get(resolve_voice(voice)) or ""
     if not voice_design:
         raise RuntimeError(f"Unknown voice '{voice}'")
 
@@ -1528,6 +1530,7 @@ def health() -> dict[str, object]:
         "stt_model_id": STT_MODEL_ID,
         "stt_processor_id": STT_PROCESSOR_ID,
         "voices": list(VOICE_DESIGNS.keys()),
+        "voice_aliases": dict(RETIRED_VOICE_ALIASES),
     }
 
 
@@ -1575,6 +1578,7 @@ def audio_speech(request: RequestPayload) -> Response:
         )
 
     custom_instruct = request.instruct.strip() if request.instruct else ""
+    request.voice = resolve_voice(request.voice)
     voice_design = custom_instruct or VOICE_DESIGNS.get(request.voice) or ""
     if not voice_design:
         raise HTTPException(

@@ -20,6 +20,11 @@ the same preset can sometimes land with surprising energy, emotion, or timing.
 
 Version 1 supports macOS Apple Silicon only.
 
+For the full stack (Homebrew dependencies, a checksum-verified Qwen model,
+Claude Code voice cues, an optional LifeOS voice bridge, and an audible
+synthesis test), run [`setup/setup.sh`](setup/README.md) from a clone of this
+repository. It installs that checkout. The steps below install the server alone.
+
 ```bash
 tmp="$(mktemp -d)"
 git clone --depth 1 --branch v0.2.1 https://github.com/keegoid/agent-voice "$tmp/agent-voice"
@@ -272,25 +277,10 @@ compatibility but are not forwarded to the current MLX Whisper runtime.
 
 Public voices:
 
-- `anime_genki`
-- `anime_villain`
 - `chesapeake_balanced` (default)
 - `chesapeake_balanced_female`
-- `cool_figment_rain`
 - `cool_street_deadpan`
-- `cyberpunk_cool`
-- `cyberpunk_cool_male`
-- `male_boardroom_baritone`
-- `male_market_floor_tenor`
-- `male_editorial_bass`
-- `male_mission_control_commander`
-- `peng_mythic`
-- `questline_deadpan`
-- `anime_sultry`
-- `anime_energetic`
-- `anime_whisper`
-- `warm_wisdom`
-- `sultry_commanding`
+- `fig_warm_deadpan`
 
 ## Hermes Agent
 

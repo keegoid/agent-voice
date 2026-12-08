@@ -17,26 +17,10 @@ from typing import Any, Callable, Iterable
 
 
 PUBLIC_VOICES = {
-    "anime_genki",
-    "anime_villain",
     "chesapeake_balanced",
     "chesapeake_balanced_female",
-    "cool_figment_rain",
     "cool_street_deadpan",
     "fig_warm_deadpan",
-    "cyberpunk_cool",
-    "cyberpunk_cool_male",
-    "peng_mythic",
-    "questline_deadpan",
-    "male_boardroom_baritone",
-    "male_market_floor_tenor",
-    "male_editorial_bass",
-    "male_mission_control_commander",
-    "anime_sultry",
-    "anime_energetic",
-    "anime_whisper",
-    "warm_wisdom",
-    "sultry_commanding",
 }
 
 

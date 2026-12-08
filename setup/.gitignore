@@ -1,0 +1,12 @@
+auditions
+.DS_Store
+*.log
+*.wav
+*.mp3
+*.opus
+*.flac
+.env
+.env.*
+!.env.example
+ISA.html
+ISA.md

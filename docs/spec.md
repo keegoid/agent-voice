@@ -154,25 +154,10 @@ default.
 
 Public voice names are:
 
-- `anime_genki`
-- `anime_villain`
 - `chesapeake_balanced` (default)
 - `chesapeake_balanced_female`
-- `cool_figment_rain`
 - `cool_street_deadpan`
-- `cyberpunk_cool`
-- `cyberpunk_cool_male`
-- `male_boardroom_baritone`
-- `male_market_floor_tenor`
-- `male_editorial_bass`
-- `male_mission_control_commander`
-- `peng_mythic`
-- `questline_deadpan`
-- `anime_sultry`
-- `anime_energetic`
-- `anime_whisper`
-- `warm_wisdom`
-- `sultry_commanding`
+- `fig_warm_deadpan`
 
 ## Agent Helpers
 
