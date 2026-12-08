@@ -764,3 +764,22 @@ def test_sync_installed_refuses_no_verify_for_setup_made_install(tmp_path: Path)
     assert "--no-verify cannot apply here" in result.stderr
     assert not (state / "ran").exists()
     assert not (state / "install-args.txt").exists()
+
+
+def test_sync_installed_refuses_an_unreadable_manifest(tmp_path: Path) -> None:
+    helper = require_executable("sync-installed")
+    source = _make_git_source_with_installer(tmp_path)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "install-manifest.json").write_text('{"installer": "agent-voice-setup",', encoding="utf-8")
+
+    result = subprocess.run(
+        [str(helper), "--source-dir", str(source), "--state-dir", str(state)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 1
+    assert "cannot parse the install manifest" in result.stderr
+    assert not (state / "install-args.txt").exists()

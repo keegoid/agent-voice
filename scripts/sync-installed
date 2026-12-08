@@ -169,11 +169,12 @@ fi
 installed_manifest="$STATE_DIR/install-manifest.json"
 setup_made=0
 if [[ -f "$installed_manifest" ]]; then
-  if command -v jq >/dev/null 2>&1; then
-    [[ "$(jq -r '.installer // empty' "$installed_manifest" 2>/dev/null)" != "agent-voice-setup" ]] || setup_made=1
-  elif grep -q 'agent-voice-setup' "$installed_manifest"; then
-    die "jq is required to read the install manifest $installed_manifest, which mentions agent-voice-setup"
-  fi
+  # Refuse rather than guess: a manifest we cannot read might be setup's, and the
+  # bare installer would reset its voice and drop its bridge.
+  command -v jq >/dev/null 2>&1 || die "jq is required to read the install manifest $installed_manifest"
+  manifest_installer="$(jq -r '.installer // empty' "$installed_manifest" 2>/dev/null)" ||
+    die "cannot parse the install manifest $installed_manifest; fix or remove it before syncing"
+  [[ "$manifest_installer" != "agent-voice-setup" ]] || setup_made=1
 fi
 if [[ "$setup_made" -eq 1 ]]; then
   # Fail closed: falling back to the bare installer would reset the voice and drop the bridge.
