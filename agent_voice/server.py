@@ -38,14 +38,6 @@ from .voices import VOICE_DESIGNS
 
 TTS_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 STT_MODEL_ID = "mlx-community/whisper-large-v3-mlx"
-# Cloned voices: Qwen3-TTS Base copies a reference recording, so a voice stays the same person across calls
-# (VoiceDesign re-imagines the speaker from its description on every call).
-CLONE_MODEL_ID = os.getenv("AGENT_VOICE_CLONE_MODEL_ID") or "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16"
-CLONE_TEMPERATURE = float(os.getenv("AGENT_VOICE_CLONE_TEMPERATURE") or "0.8")
-CLONE_TOP_P = float(os.getenv("AGENT_VOICE_CLONE_TOP_P") or "0.9")
-CLONE_TOP_K = int(os.getenv("AGENT_VOICE_CLONE_TOP_K") or "50")
-CLONE_REPETITION_PENALTY = float(os.getenv("AGENT_VOICE_CLONE_REPETITION_PENALTY") or "1.1")
-_VOICE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 STT_PROCESSOR_ID = os.getenv("AGENT_VOICE_STT_PROCESSOR_ID", "openai/whisper-large-v3")
@@ -104,10 +96,8 @@ SPEAK_SPOOL_POLL_SECONDS = float(os.getenv("AGENT_VOICE_SPEAK_SPOOL_POLL_SECONDS
 
 app = FastAPI(title="agent-voice", version="0.2.1")
 _tts_model = None
-_clone_model = None
 _stt_model = None
 _tts_model_lock = threading.Lock()
-_clone_model_lock = threading.Lock()
 _tts_generation_lock = threading.Lock()
 _stt_model_lock = threading.Lock()
 _dropped_stt_options_lock = threading.Lock()
@@ -197,67 +187,6 @@ class TTSGenerationMetrics:
 
 
 @dataclass(frozen=True)
-class CloneVoice:
-    """A voice spoken by Qwen3-TTS Base copying one reference recording, so every call is the same speaker."""
-
-    name: str
-    audio_path: Path
-    text: str
-    mtime: float
-
-
-def _voices_dir() -> Path:
-    configured = os.getenv("AGENT_VOICE_VOICES_DIR")
-    if configured:
-        return Path(configured).expanduser()
-    return Path(os.getenv("AGENT_VOICE_HOME") or Path.home() / ".agent-voice").expanduser() / "voices"
-
-
-def clone_voice(name: str | None) -> CloneVoice | None:
-    """The cloned voice named `name`: `<voices dir>/<name>.wav` plus its transcript `<name>.txt`, else None."""
-    if not name or not _VOICE_NAME_RE.fullmatch(name):
-        return None
-    base = _voices_dir()
-    audio_path, text_path = base / f"{name}.wav", base / f"{name}.txt"
-    try:
-        text = text_path.read_text(encoding="utf-8").strip()
-        mtime = audio_path.stat().st_mtime
-    except (OSError, UnicodeDecodeError):  # unreadable or not UTF-8: not a usable clone, never a crash
-        return None
-    if not text or not audio_path.is_file():
-        return None
-    return CloneVoice(name=name, audio_path=audio_path, text=text, mtime=mtime)
-
-
-def clone_voice_names() -> list[str]:
-    try:
-        stems = sorted(p.stem for p in _voices_dir().glob("*.wav"))
-    except OSError:
-        return []
-    return [s for s in stems if clone_voice(s) is not None]
-
-
-_clone_ref_cache: dict[tuple[str, float], Any] = {}
-_CLONE_REF_CACHE_MAX = 4  # a few voices in rotation stay loaded; a re-recorded file gets a new key
-
-
-def _clone_reference_audio(model: Any, clone: CloneVoice) -> Any:
-    """Load the reference recording once per file version (MLX thread only)."""
-    key = (str(clone.audio_path), clone.mtime)
-    cached = _clone_ref_cache.get(key)
-    if cached is None:
-        from mlx_audio.tts.generate import load_audio
-
-        cached = load_audio(str(clone.audio_path), sample_rate=model.sample_rate)
-        for stale in [k for k in _clone_ref_cache if k[0] == key[0]]:
-            del _clone_ref_cache[stale]  # an older version of this same file
-        while len(_clone_ref_cache) >= _CLONE_REF_CACHE_MAX:
-            del _clone_ref_cache[next(iter(_clone_ref_cache))]  # oldest first
-        _clone_ref_cache[key] = cached
-    return cached
-
-
-@dataclass(frozen=True)
 class AudioActivity:
     duration_seconds: float
     active_seconds: float
@@ -331,22 +260,7 @@ def get_tts_model():
     return _tts_model
 
 
-def get_clone_model():
-    """Load Qwen3-TTS Base lazily, only once a cloned voice is asked for."""
-    global _clone_model
-    if _clone_model is None:
-        with _clone_model_lock:
-            if _clone_model is not None:
-                return _clone_model
-            _clone_model = _on_mlx_thread(_load_clone_model)
-    return _clone_model
-
-
-def _load_clone_model():
-    return _load_tts_model(CLONE_MODEL_ID)
-
-
-def _load_tts_model(model_id: str = TTS_MODEL_ID):
+def _load_tts_model():
     """Load the optional MLX runtime model."""
     if os.getenv("AGENT_VOICE_DISABLE_MODEL_LOAD") == "1":
         raise RuntimeError("model loading disabled")
@@ -358,9 +272,9 @@ def _load_tts_model(model_id: str = TTS_MODEL_ID):
         ) from exc
 
     started = time.perf_counter()
-    print(f"Loading TTS model {model_id}...")
+    print(f"Loading TTS model {TTS_MODEL_ID}...")
     with _suppress_known_loader_noise():
-        model = mlx_load_model(model_id)
+        model = mlx_load_model(TTS_MODEL_ID)
     print(f"TTS model loaded in {time.perf_counter() - started:.1f}s")
     return model
 
@@ -427,13 +341,12 @@ def generate_audio(
     response_format: str,
     max_tokens: int = TTS_MAX_TOKENS,
     metrics: TTSGenerationMetrics | None = None,
-    clone: CloneVoice | None = None,
 ) -> bytes:
-    """Generate audio bytes for a validated speech request (a cloned voice when `clone` is given)."""
+    """Generate audio bytes for a validated speech request."""
     request_started = time.perf_counter()
     metrics = metrics or TTSGenerationMetrics()
     model_started = time.perf_counter()
-    model = get_clone_model() if clone else get_tts_model()
+    model = get_tts_model()
     metrics.model_seconds = time.perf_counter() - model_started
     # The MLX/Qwen TTS runtime is process-global and has shown native crashes
     # under concurrent generation. Serialize synthesis while keeping health and
@@ -447,7 +360,7 @@ def generate_audio(
         sample_rate = 24000
         output_sample_rate: int | None = None
         synthesis_started = time.perf_counter()
-        seed = _tts_seed_for_voice(f"clone:{clone.name}" if clone else instruct, language)
+        seed = _tts_seed_for_voice(instruct, language)
 
         try:
             for segment in segments:
@@ -459,7 +372,6 @@ def generate_audio(
                     language=language,
                     max_tokens=max_tokens,
                     seed=seed,
-                    **({"clone": clone} if clone is not None else {}),
                 )
                 if audio.size == 0:
                     continue
@@ -694,7 +606,6 @@ def _generate_audio_segment(
     language: str,
     max_tokens: int,
     seed: int,
-    clone: CloneVoice | None = None,
 ) -> tuple[np.ndarray, int]:
     attempts = max(1, TTS_GENERATION_ATTEMPTS)
     best_audio = np.array([], dtype=np.float32)
@@ -710,7 +621,6 @@ def _generate_audio_segment(
             max_tokens=max_tokens,
             attempt=attempt,
             seed=seed,
-            **({"clone": clone} if clone is not None else {}),
         )
         audio = _trim_trailing_inactive_audio(audio, sample_rate)
         activity = _audio_activity(audio, sample_rate)
@@ -759,7 +669,6 @@ def _generate_audio_segment_once(
     max_tokens: int,
     attempt: int,
     seed: int,
-    clone: CloneVoice | None = None,
 ) -> tuple[np.ndarray, int, int]:
     chunks: list[np.ndarray] = []
     sample_rate = 24000
@@ -769,36 +678,17 @@ def _generate_audio_segment_once(
     temperature, top_p, repetition_penalty = _tts_sampling_params(attempt)
     _seed_tts_generation(seed)
 
-    if clone is not None:
-        retry = attempt > 0
-        with _tts_watchdog(text):  # decoding the reference is part of the work the watchdog bounds
-            ref_audio = _clone_reference_audio(model, clone)
-        results = model.generate(
-            text=text,
-            ref_audio=ref_audio,
-            ref_text=clone.text,
-            lang_code=language.lower() if language else "auto",
-            temperature=TTS_RETRY_TEMPERATURE if retry else CLONE_TEMPERATURE,
-            top_p=TTS_RETRY_TOP_P if retry else CLONE_TOP_P,
-            top_k=CLONE_TOP_K,
-            repetition_penalty=TTS_RETRY_REPETITION_PENALTY if retry else CLONE_REPETITION_PENALTY,
-            split_pattern="",  # the caller already segments; never re-split mid-reply
-            max_tokens=max_tokens,
-            stream=True,
-            streaming_interval=TTS_STREAMING_INTERVAL_SECONDS,
-        )
-    else:
-        results = model.generate_voice_design(
-            text=text,
-            instruct=instruct,
-            language=language,
-            temperature=temperature,
-            top_p=top_p,
-            repetition_penalty=repetition_penalty,
-            max_tokens=max_tokens,
-            stream=True,
-            streaming_interval=TTS_STREAMING_INTERVAL_SECONDS,
-        )
+    results = model.generate_voice_design(
+        text=text,
+        instruct=instruct,
+        language=language,
+        temperature=temperature,
+        top_p=top_p,
+        repetition_penalty=repetition_penalty,
+        max_tokens=max_tokens,
+        stream=True,
+        streaming_interval=TTS_STREAMING_INTERVAL_SECONDS,
+    )
 
     with _tts_watchdog(text):
         for result in results:
@@ -1383,7 +1273,7 @@ def _play_audio_bytes(wav_bytes: bytes) -> None:
 def _resolve_notify_voice(payload: NotifyPayload) -> tuple[str, bool]:
     requested = payload.voice_id or payload.voice_name
     custom_instruct = payload.instruct.strip() if payload.instruct else ""
-    if requested and (requested in VOICE_DESIGNS or custom_instruct or clone_voice(requested)):
+    if requested and (requested in VOICE_DESIGNS or custom_instruct):
         return requested, False
     if requested:
         print(f"Unknown notify voice '{requested}'; falling back to {_notify_default_voice()}", file=sys.stderr)
@@ -1400,9 +1290,8 @@ def _generate_and_play_notification_audio(
 ) -> None:
     speech_text = _apply_pronunciations(text)
     custom_instruct = instruct.strip() if instruct else ""
-    clone = None if custom_instruct else clone_voice(voice)
     voice_design = custom_instruct or VOICE_DESIGNS.get(voice) or ""
-    if not voice_design and not clone:
+    if not voice_design:
         raise RuntimeError(f"Unknown voice '{voice}'")
 
     audio = generate_audio(
@@ -1411,7 +1300,6 @@ def _generate_and_play_notification_audio(
         language=language,
         response_format="wav",
         max_tokens=TTS_MAX_TOKENS,
-        **({"clone": clone} if clone else {}),
     )
     if not audio:
         raise RuntimeError("No audio generated")
@@ -1640,8 +1528,6 @@ def health() -> dict[str, object]:
         "stt_model_id": STT_MODEL_ID,
         "stt_processor_id": STT_PROCESSOR_ID,
         "voices": list(VOICE_DESIGNS.keys()),
-        "clone_model_id": CLONE_MODEL_ID,
-        "cloned_voices": clone_voice_names(),
     }
 
 
@@ -1668,7 +1554,7 @@ def toggle_mute() -> dict[str, object]:
 
 @app.post("/v1/audio/speech")
 def audio_speech(request: RequestPayload) -> Response:
-    if request.model not in {"qwen3-tts", TTS_MODEL_ID, CLONE_MODEL_ID}:
+    if request.model not in {"qwen3-tts", TTS_MODEL_ID}:
         raise HTTPException(status_code=400, detail="Unsupported model")
 
     response_format = _normalize_tts_response_format(request.response_format)
@@ -1689,14 +1575,13 @@ def audio_speech(request: RequestPayload) -> Response:
         )
 
     custom_instruct = request.instruct.strip() if request.instruct else ""
-    clone = None if custom_instruct else clone_voice(request.voice)
     voice_design = custom_instruct or VOICE_DESIGNS.get(request.voice) or ""
-    if not voice_design and not clone:
+    if not voice_design:
         raise HTTPException(
             status_code=400,
             detail={
                 "message": f"Unknown voice '{request.voice}'",
-                "voices": list(VOICE_DESIGNS.keys()) + clone_voice_names(),
+                "voices": list(VOICE_DESIGNS.keys()),
             },
         )
 
@@ -1710,7 +1595,6 @@ def audio_speech(request: RequestPayload) -> Response:
             response_format=response_format,
             max_tokens=request.max_tokens or TTS_MAX_TOKENS,
             metrics=metrics,
-            **({"clone": clone} if clone else {}),
         )
     except AudioFormatError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
