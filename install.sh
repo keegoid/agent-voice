@@ -19,6 +19,9 @@ BACKUP_ROOT="$STATE_DIR/backups"
 LOG_DIR="$STATE_DIR/logs"
 MODEL_CACHE="$STATE_DIR/model-cache"
 PRONUNCIATIONS_PATH="$STATE_DIR/pronunciations.json"
+# Installed choices live in state, so a plain re-run (scripts/sync-installed) keeps them.
+DEFAULT_VOICE_PATH="$STATE_DIR/default-voice"
+NO_SERVICE_MARKER="$STATE_DIR/no-service"
 LOCAL_BIN="$HOME/.local/bin"
 LABEL="com.keegoid.agent-voice"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -26,12 +29,13 @@ DRY_RUN=0
 SOURCE_DIR="${AGENT_VOICE_SOURCE_DIR:-}"
 TEST_MODE="${AGENT_VOICE_TEST_MODE:-0}"
 CODEX_CONFIG_MODE="${AGENT_VOICE_INSTALL_CODEX_CONFIG:-ask}"
-INSTALL_SERVICE=1
+SERVICE_CHOICE=""
 START_SERVICE=1
+DEFAULT_VOICE_CHOICE=""
 
 usage() {
   cat <<'USAGE'
-Usage: install.sh [--dry-run] [--source-dir PATH] [--ref REF] [--archive-sha256 SHA256] [--codex-config|--no-codex-config] [--no-service|--no-start]
+Usage: install.sh [--dry-run] [--source-dir PATH] [--ref REF] [--archive-sha256 SHA256] [--codex-config|--no-codex-config] [--service|--no-service] [--no-start] [--default-voice NAME]
 USAGE
 }
 
@@ -65,9 +69,15 @@ while [[ $# -gt 0 ]]; do
       CODEX_CONFIG_MODE="no"
       shift
       ;;
-    --no-service)
-      INSTALL_SERVICE=0
+    --service|--no-service)
+      # Remembered in state: later re-runs keep it until the other flag is passed.
+      SERVICE_CHOICE="$1"
       shift
+      ;;
+    --default-voice)
+      [[ $# -ge 2 && "$2" =~ ^[a-z0-9_]+$ ]] || { echo "--default-voice needs a voice name like fig_warm_deadpan" >&2; exit 2; }
+      DEFAULT_VOICE_CHOICE="$2"
+      shift 2
       ;;
     --no-start)
       # Write the LaunchAgent but leave it stopped (setup starts it after verifying the model).
@@ -85,6 +95,12 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+case "$SERVICE_CHOICE" in
+  --service) INSTALL_SERVICE=1 ;;
+  --no-service) INSTALL_SERVICE=0 ;;
+  *) if [[ -e "$NO_SERVICE_MARKER" ]]; then INSTALL_SERVICE=0; else INSTALL_SERVICE=1; fi ;;
+esac
 
 say() {
   printf '%s\n' "$*"
@@ -366,6 +382,38 @@ start_launchd_service() {
   return 1
 }
 
+# The server reads default-voice at startup; no-service keeps later re-runs off launchd.
+record_install_choices() {
+  local manifest="$STATE_DIR/install-manifest.json" recorded
+  # One-time migration: installs made before these state files carry the choices
+  # in the setup manifest (default_voice, service_mode).
+  if [[ -f "$manifest" ]] && command -v jq >/dev/null 2>&1; then
+    if [[ -z "$DEFAULT_VOICE_CHOICE" && ! -e "$DEFAULT_VOICE_PATH" ]]; then
+      recorded="$(jq -r '.default_voice // empty' "$manifest" 2>/dev/null || true)"
+      [[ ! "$recorded" =~ ^[a-z0-9_]+$ ]] || DEFAULT_VOICE_CHOICE="$recorded"
+    fi
+    if [[ -z "$SERVICE_CHOICE" && ! -e "$NO_SERVICE_MARKER" ]]; then
+      recorded="$(jq -r '.service_mode // empty' "$manifest" 2>/dev/null || true)"
+      [[ "$recorded" != "session" && "$recorded" != "foreground" ]] || INSTALL_SERVICE=0
+    fi
+  fi
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    [[ -z "$DEFAULT_VOICE_CHOICE" ]] || would "write $DEFAULT_VOICE_PATH = $DEFAULT_VOICE_CHOICE"
+    would "service: $([[ "$INSTALL_SERVICE" -eq 1 ]] && echo launchd || echo none)"
+    return 0
+  fi
+  mkdir -p "$STATE_DIR"
+  if [[ -n "$DEFAULT_VOICE_CHOICE" ]]; then
+    printf '%s\n' "$DEFAULT_VOICE_CHOICE" >"$DEFAULT_VOICE_PATH"
+    chmod 644 "$DEFAULT_VOICE_PATH"
+  fi
+  if [[ "$INSTALL_SERVICE" -eq 1 ]]; then
+    rm -f "$NO_SERVICE_MARKER"
+  else
+    : >"$NO_SERVICE_MARKER"
+  fi
+}
+
 seed_default_pronunciations() {
   local source="$1"
   [[ -f "$source" ]] || return 0
@@ -454,6 +502,7 @@ else
 fi
 
 seed_default_pronunciations "$src/config/pronunciations.json"
+record_install_choices
 
 if [[ "$TEST_MODE" != "1" && "$DRY_RUN" -ne 1 ]]; then
   say "Installing Python and MLX runtime dependencies into $APP_DIR"

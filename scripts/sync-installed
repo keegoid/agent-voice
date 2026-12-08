@@ -163,37 +163,8 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
   fi
 fi
 
-# An install made by setup/setup.sh carries its default voice, service mode and
-# LifeOS voice bridge; the bare installer would reset all three. Re-run setup
-# with the installed choices instead, so the sync is the same as a fresh setup.
-installed_manifest="$STATE_DIR/install-manifest.json"
-manifest_installer="" setup_voice="" setup_mode=""
-if [[ -f "$installed_manifest" ]]; then
-  # Refuse rather than guess: a manifest we cannot read might be setup's, and the
-  # bare installer would reset its voice and drop its bridge.
-  command -v jq >/dev/null 2>&1 || die "jq is required to read the install manifest $installed_manifest"
-  # One read and one parse: validate the shape and pull every field setup needs.
-  manifest_fields="$(jq -s -r 'if length == 1 and (.[0] | type == "object")
-      then .[0] | [.installer // "", .default_voice // "", .service_mode // "launchd"] | join("\u001f")
-      else error("unreadable") end' <<<"$(<"$installed_manifest")" 2>/dev/null)" ||
-    die "cannot parse the install manifest $installed_manifest; fix or remove it before syncing"
-  IFS=$'\x1f' read -r manifest_installer setup_voice setup_mode <<<"$manifest_fields"
-fi
-if [[ "$manifest_installer" == "agent-voice-setup" ]]; then
-  # Fail closed: falling back to the bare installer would reset the voice and drop the bridge.
-  [[ -x "$SOURCE_DIR/setup/setup.sh" ]] ||
-    die "this install was made by setup/setup.sh, but $SOURCE_DIR/setup/setup.sh is missing; refusing to reset it with the bare installer"
-  [[ "$VERIFY" -eq 1 ]] ||
-    die "--no-verify cannot apply here: setup/setup.sh always verifies the model and synthesizes a test clip"
-  setup_args=(--service-mode "$setup_mode" --no-play)
-  [[ -z "$setup_voice" ]] || setup_args+=(--voice "$setup_voice")
-  [[ "$DRY_RUN" -ne 1 ]] || setup_args+=(--dry-run)
-  say "Syncing agent-voice install from $branch@$commit via setup/setup.sh (voice ${setup_voice:-default}, $setup_mode)"
-  AGENT_VOICE_HOME="$STATE_DIR" "$SOURCE_DIR/setup/setup.sh" "${setup_args[@]}" </dev/null
-  say "agent-voice install synced through setup/setup.sh; manifest: $installed_manifest"
-  exit 0
-fi
-
+# install.sh keeps the installed default voice and service choice (state in
+# $STATE_DIR), so a sync after setup/setup.sh changes neither.
 say "Syncing agent-voice install from $branch@$commit"
 run env AGENT_VOICE_HOME="$STATE_DIR" "$SOURCE_DIR/install.sh" --source-dir "$SOURCE_DIR" --no-codex-config
 

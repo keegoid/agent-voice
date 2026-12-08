@@ -6,7 +6,6 @@ set -Eeuo pipefail
 readonly QWEN_MODEL_ID="mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 readonly QWEN_MODEL_REVISION="7d3824abff87e49756bb0f83fb5411de75d160c4"
 readonly VOICE_SERVER_URL="http://127.0.0.1:8880"
-readonly DEFAULT_VOICE="chesapeake_balanced"
 readonly SETUP_DEFAULT_VOICE="fig_warm_deadpan"
 readonly CLAUDE_BLOCK_BEGIN="<!-- agent-voice-setup:claude-begin -->"
 readonly CLAUDE_BLOCK_END="<!-- agent-voice-setup:claude-end -->"
@@ -397,8 +396,6 @@ strip_agent_voice_configure_command() {
 prepare_install_source() {
   local stage="$TEMP_ROOT/agent-voice-install"
   local source_archive="$TEMP_ROOT/agent-voice-source.tar"
-  local relative rendered original_mode
-
   git -C "$SOURCE_DIR" archive --format=tar "$AGENT_VOICE_COMMIT" -o "$source_archive" \
     install.sh \
     pyproject.toml \
@@ -418,20 +415,6 @@ prepare_install_source() {
   grep -Fq "def _on_mlx_thread(" "$stage/agent_voice/server.py" ||
     die "this agent-voice server lacks the one-MLX-thread fix"
   strip_agent_voice_configure_command "$stage/scripts/agent-voice"
-  for relative in \
-    agent_voice/server.py \
-    scripts/agent-speak \
-    scripts/agent-voice-summary
-  do
-    original_mode="$(file_mode "$stage/$relative")" || return 1
-    rendered="$(mktemp "$TEMP_ROOT/voice-default.XXXXXX")"
-    sed "s/$DEFAULT_VOICE/$SELECTED_VOICE/g" \
-      "$stage/$relative" >"$rendered"
-    grep -Fq "$SELECTED_VOICE" "$rendered" ||
-      die "could not set selected voice in $relative"
-    chmod "$original_mode" "$rendered" || return 1
-    mv "$rendered" "$stage/$relative"
-  done
   printf '%s\n' "$stage"
 }
 
@@ -439,9 +422,9 @@ install_agent_voice() {
   local stage
   # launchd: write the LaunchAgent but leave it stopped until download_qwen_model
   # has verified the snapshot; start_selected_service starts it.
-  local flags=(--no-codex-config)
+  local flags=(--no-codex-config --default-voice "$SELECTED_VOICE")
   if [[ "$SERVICE_MODE" == "launchd" ]]; then
-    flags+=(--no-start)
+    flags+=(--service --no-start)
   else
     flags+=(--no-service)
   fi
@@ -1077,39 +1060,7 @@ wait_for_json_endpoint() {
   return 1
 }
 
-verify_installed_voice_default() {
-  local app_dir="$STATE_DIR/app"
-  local python="$app_dir/.venv/bin/python"
 
-  [[ -d "$app_dir/agent_voice" ]] ||
-    die "installed agent-voice package was not found at $app_dir/agent_voice"
-  [[ -x "$python" ]] || die "installed agent-voice Python was not found at $python"
-
-  (
-    cd "$app_dir"
-    "$python" - "$SELECTED_VOICE" <<'PY'
-import sys
-
-from agent_voice.server import RequestPayload, _notify_default_voice
-
-selected = sys.argv[1]
-assert RequestPayload(input="voice default check").voice == selected
-assert _notify_default_voice() == selected
-print(f"Verified installed default voice: {selected}")
-PY
-  )
-}
-
-verify_installed_helper_defaults() {
-  local helper
-
-  for helper in "$AGENT_VOICE_SUMMARY_BIN" "$AGENT_SPEAK_BIN"; do
-    [[ -x "$helper" ]] || die "installed voice helper was not found at $helper"
-    grep -Fq "AGENT_VOICE_VOICE:-$SELECTED_VOICE" "$helper" ||
-      die "$(basename "$helper") does not default to $SELECTED_VOICE"
-  done
-  say "Verified installed helper defaults: $SELECTED_VOICE"
-}
 
 run_voice_test() {
   local wav play_args=() health
@@ -1125,13 +1076,11 @@ run_voice_test() {
   wait_for_json_endpoint "$VOICE_SERVER_URL/v1/health" 30 ||
     die "agent-voice did not become reachable at $VOICE_SERVER_URL"
   health="$(curl -fsS --max-time 3 "$VOICE_SERVER_URL/v1/health")"
-  jq -e --arg model "$QWEN_MODEL_ID" \
-    '.status == "ok" and .muted == false and .tts_model_id == $model and (.voices | sort == ["chesapeake_balanced", "chesapeake_balanced_female", "cool_street_deadpan", "fig_warm_deadpan"])' \
+  jq -e --arg model "$QWEN_MODEL_ID" --arg voice "$SELECTED_VOICE" \
+    '.status == "ok" and .muted == false and .tts_model_id == $model and (.voices | sort == ["chesapeake_balanced", "chesapeake_balanced_female", "cool_street_deadpan", "fig_warm_deadpan"]) and .default_voice == $voice' \
     <<<"$health" >/dev/null || die \
-    "agent-voice health is unexpected or muted: $health"
-
-  verify_installed_voice_default
-  verify_installed_helper_defaults
+    "agent-voice health is unexpected, muted, or not defaulting to $SELECTED_VOICE: $health"
+  say "Verified installed default voice: $SELECTED_VOICE"
 
   wav="$TEMP_ROOT/agent-voice-setup-test.wav"
   if [[ "$PLAY_TEST" -ne 1 ]]; then

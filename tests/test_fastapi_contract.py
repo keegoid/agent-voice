@@ -1618,4 +1618,5 @@ def test_speech_accepts_retired_voice_name_as_its_public_replacement(monkeypatch
     assert seen == [VOICE_DESIGNS["cool_street_deadpan"]]
     health = client.get("/v1/health").json()
     assert "cyberpunk_cool" not in health["voices"]
-    assert health["voice_aliases"]["cyberpunk_cool"] == "cool_street_deadpan"
+    assert "voice_aliases" not in health
+    assert health["default_voice"] in health["voices"]

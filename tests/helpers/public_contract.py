@@ -180,6 +180,17 @@ class MockSpeechServer:
                 length = int(self.headers.get("content-length", "0"))
                 body = json.loads(self.rfile.read(length) or b"{}")
                 outer.requests.append(SpeechRequest(path=self.path, body=body))
+                voice = body.get("voice")
+                if voice and not body.get("instruct") and voice not in outer.voices:
+                    # Same contract as agent_voice.server: unknown voices are a 400 with the list.
+                    detail = {"detail": {"message": f"Unknown voice '{voice}'", "voices": outer.voices}}
+                    payload = json.dumps(detail).encode()
+                    self.send_response(400)
+                    self.send_header("content-type", "application/json")
+                    self.send_header("content-length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
                 self.send_response(200)
                 self.send_header("content-type", "audio/wav")
                 self.end_headers()

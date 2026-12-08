@@ -74,7 +74,8 @@ default.
   - accepts JSON fields:
     - `model`, default `qwen3-tts`
     - `input`, required non-empty text
-    - `voice`, default `chesapeake_balanced`
+    - `voice`, default: the installed default voice (`$AGENT_VOICE_HOME/default-voice`,
+      written by `install.sh --default-voice`), else `chesapeake_balanced`
     - `response_format`, default `wav`
     - `language`, default `English`
     - `instruct`, optional custom voice-design prompt
@@ -154,7 +155,7 @@ default.
 
 Public voice names are:
 
-- `chesapeake_balanced` (default)
+- `chesapeake_balanced` (default unless `install.sh --default-voice NAME` set another)
 - `chesapeake_balanced_female`
 - `cool_street_deadpan`
 - `fig_warm_deadpan`

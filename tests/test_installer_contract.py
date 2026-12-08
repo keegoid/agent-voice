@@ -519,3 +519,58 @@ def test_agent_voice_restart_force_kickstarts_when_unload_leaves_job_loaded(tmp_
     assert restart.returncode == 0, restart.stderr
     assert state.exists()
     assert "kickstart -k gui/" in log.read_text(encoding="utf-8")
+
+
+def _state(tmp_path: Path) -> Path:
+    return tmp_path / "home" / ".agent-voice"
+
+
+def test_installer_records_default_voice_and_keeps_it_on_rerun(tmp_path: Path) -> None:
+    installer = require_installer()
+
+    first = run_with_home([str(installer), "--no-codex-config", "--default-voice", "fig_warm_deadpan"], tmp_path, timeout=20)
+    again = run_with_home([str(installer), "--no-codex-config"], tmp_path, timeout=20)
+
+    assert first.returncode == 0, first.stderr
+    assert again.returncode == 0, again.stderr
+    assert (_state(tmp_path) / "default-voice").read_text(encoding="utf-8").strip() == "fig_warm_deadpan"
+
+
+def test_installer_rejects_a_malformed_default_voice(tmp_path: Path) -> None:
+    result = run_with_home([str(require_installer()), "--no-codex-config", "--default-voice", "bad voice"], tmp_path, timeout=20)
+
+    assert result.returncode == 2
+    assert not (_state(tmp_path) / "default-voice").exists()
+
+
+def test_installer_keeps_no_service_until_service_is_passed(tmp_path: Path) -> None:
+    installer = require_installer()
+    plist = tmp_path / "home" / "Library" / "LaunchAgents" / "com.keegoid.agent-voice.plist"
+
+    run_with_home([str(installer), "--no-codex-config", "--no-service"], tmp_path, timeout=20)
+    rerun = run_with_home([str(installer), "--no-codex-config"], tmp_path, timeout=20)
+
+    assert rerun.returncode == 0, rerun.stderr
+    assert (_state(tmp_path) / "no-service").exists()
+    assert not plist.exists()
+
+    enabled = run_with_home([str(installer), "--no-codex-config", "--service"], tmp_path, timeout=20)
+
+    assert enabled.returncode == 0, enabled.stderr
+    assert not (_state(tmp_path) / "no-service").exists()
+    assert plist.exists()
+
+
+def test_installer_migrates_choices_from_a_setup_manifest(tmp_path: Path) -> None:
+    state = _state(tmp_path)
+    state.mkdir(parents=True)
+    (state / "install-manifest.json").write_text(
+        json.dumps({"installer": "agent-voice-setup", "default_voice": "fig_warm_deadpan", "service_mode": "session"}),
+        encoding="utf-8",
+    )
+
+    result = run_with_home([str(require_installer()), "--no-codex-config"], tmp_path, timeout=20)
+
+    assert result.returncode == 0, result.stderr
+    assert (state / "default-voice").read_text(encoding="utf-8").strip() == "fig_warm_deadpan"
+    assert (state / "no-service").exists()

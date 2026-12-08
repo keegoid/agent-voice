@@ -199,19 +199,6 @@ jq -e '.custom == true and .permissions.allow == ["Read"] and .hooks.SessionStar
 
 mkdir -p "$STATE_DIR/app/.venv/bin" "$STATE_DIR/bin"
 mkdir -p "$STATE_DIR/app/agent_voice"
-cat >"$STATE_DIR/app/.venv/bin/python" <<'FAKE_VERIFY_PYTHON'
-#!/usr/bin/env bash
-set -euo pipefail
-[[ -d agent_voice ]]
-[[ "$1" == "-" ]]
-[[ "$2" == "chesapeake_balanced_female" ]]
-payload="$(cat)"
-grep -Fq 'from agent_voice.server import RequestPayload, _notify_default_voice' <<<"$payload"
-grep -Fq 'assert _notify_default_voice() == selected' <<<"$payload"
-FAKE_VERIFY_PYTHON
-chmod 755 "$STATE_DIR/app/.venv/bin/python"
-SELECTED_VOICE="chesapeake_balanced_female"
-verify_installed_voice_default
 
 mkdir -p "$LOCAL_BIN"
 printf '%s\n' '#!/usr/bin/env bash' 'exec backing-helper "$@"' >"$AGENT_VOICE_SUMMARY"
@@ -221,7 +208,6 @@ printf '%s\n' '#!/usr/bin/env bash' 'voice="${AGENT_VOICE_VOICE:-chesapeake_bala
 printf '%s\n' '#!/usr/bin/env bash' 'voice="${AGENT_VOICE_VOICE:-chesapeake_balanced_female}"' \
   >"$AGENT_SPEAK_BIN"
 chmod 755 "$AGENT_VOICE_SUMMARY" "$AGENT_SPEAK" "$AGENT_VOICE_SUMMARY_BIN" "$AGENT_SPEAK_BIN"
-verify_installed_helper_defaults >/dev/null
 
 cp "$SESSION_HELPER_SOURCE" "$AGENT_VOICE_SESSION_BIN"
 chmod 755 "$AGENT_VOICE_SESSION_BIN"
