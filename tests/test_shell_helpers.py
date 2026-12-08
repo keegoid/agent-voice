@@ -685,3 +685,34 @@ def test_sync_installed_refuses_dirty_source_without_override(tmp_path: Path) ->
 
     assert result.returncode == 1
     assert "source tree is dirty" in result.stderr
+
+
+def test_sync_installed_reruns_setup_for_a_setup_made_install(tmp_path: Path) -> None:
+    helper = require_executable("sync-installed")
+    source = _make_git_source_with_installer(tmp_path)
+    setup_dir = source / "setup"
+    setup_dir.mkdir()
+    (setup_dir / "setup.sh").write_text(
+        "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >\"$AGENT_VOICE_HOME/setup-args.txt\"\n", encoding="utf-8"
+    )
+    (setup_dir / "setup.sh").chmod(0o755)
+    subprocess.run(["git", "add", "-A"], cwd=source, check=True)
+    subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-qm", "setup"], cwd=source, check=True)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "install-manifest.json").write_text(
+        json.dumps({"installer": "agent-voice-setup", "default_voice": "fig_warm_deadpan", "service_mode": "session"}),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [str(helper), "--source-dir", str(source), "--state-dir", str(state), "--no-verify"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 0, result.stderr
+    args = (state / "setup-args.txt").read_text(encoding="utf-8").split()
+    assert args == ["--service-mode", "session", "--no-play", "--voice", "fig_warm_deadpan"]
+    assert not (state / "install-args.txt").exists()

@@ -163,6 +163,24 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
   fi
 fi
 
+# An install made by setup/setup.sh carries its default voice, service mode and
+# LifeOS voice bridge; the bare installer would reset all three. Re-run setup
+# with the installed choices instead, so the sync is the same as a fresh setup.
+installed_manifest="$STATE_DIR/install-manifest.json"
+if [[ -f "$installed_manifest" && -x "$SOURCE_DIR/setup/setup.sh" ]] && command -v jq >/dev/null 2>&1 \
+  && [[ "$(jq -r '.installer // empty' "$installed_manifest" 2>/dev/null)" == "agent-voice-setup" ]]; then
+  setup_voice="$(jq -r '.default_voice // empty' "$installed_manifest")"
+  setup_mode="$(jq -r '.service_mode // "launchd"' "$installed_manifest")"
+  setup_args=(--service-mode "$setup_mode" --no-play)
+  [[ -z "$setup_voice" ]] || setup_args+=(--voice "$setup_voice")
+  [[ "$DRY_RUN" -ne 1 ]] || setup_args+=(--dry-run)
+  say "Syncing agent-voice install from $branch@$commit via setup/setup.sh (voice ${setup_voice:-default}, $setup_mode)"
+  AGENT_VOICE_HOME="$STATE_DIR" "$SOURCE_DIR/setup/setup.sh" "${setup_args[@]}" </dev/null
+  say "agent-voice install synced through setup/setup.sh"
+  say "Manifest: $installed_manifest"
+  exit 0
+fi
+
 say "Syncing agent-voice install from $branch@$commit"
 run env AGENT_VOICE_HOME="$STATE_DIR" "$SOURCE_DIR/install.sh" --source-dir "$SOURCE_DIR" --no-codex-config
 
