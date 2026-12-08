@@ -172,9 +172,9 @@ if [[ -f "$installed_manifest" ]]; then
   # Refuse rather than guess: a manifest we cannot read might be setup's, and the
   # bare installer would reset its voice and drop its bridge.
   command -v jq >/dev/null 2>&1 || die "jq is required to read the install manifest $installed_manifest"
-  jq -e 'type == "object"' "$installed_manifest" >/dev/null 2>&1 ||
+  jq -s -e 'length == 1 and (.[0] | type == "object")' "$installed_manifest" >/dev/null 2>&1 ||
     die "cannot parse the install manifest $installed_manifest; fix or remove it before syncing"
-  manifest_installer="$(jq -r '.installer // empty' "$installed_manifest" 2>/dev/null)" ||
+  manifest_installer="$(jq -s -r '.[0].installer // empty' "$installed_manifest" 2>/dev/null)" ||
     die "cannot parse the install manifest $installed_manifest; fix or remove it before syncing"
   [[ "$manifest_installer" != "agent-voice-setup" ]] || setup_made=1
 fi

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import pytest
 import os
 import subprocess
 import textwrap
@@ -766,7 +767,7 @@ def test_sync_installed_refuses_no_verify_for_setup_made_install(tmp_path: Path)
     assert not (state / "install-args.txt").exists()
 
 
-@pytest.mark.parametrize("content", ['{"installer": "agent-voice-setup",', "", "[]"])
+@pytest.mark.parametrize("content", ['{"installer": "agent-voice-setup",', "", "[]", '{"installer": "other"}{"installer": "agent-voice-setup"}'])
 def test_sync_installed_refuses_an_unreadable_manifest(tmp_path: Path, content: str) -> None:
     helper = require_executable("sync-installed")
     source = _make_git_source_with_installer(tmp_path)
