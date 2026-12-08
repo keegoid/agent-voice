@@ -1,6 +1,8 @@
 # Local agent voice setup
 
-One-command setup for local agent voice on macOS Apple Silicon:
+One-command setup for local agent voice on macOS Apple Silicon. It lives in
+agent-voice's `setup/` folder and installs the agent-voice checkout it sits in.
+(It was the separate `agent-voice-setup` repo until 2026-12-08.)
 
 - `agent-voice` on `127.0.0.1:8880`, managed by launchd, a Claude-started
   session supervisor, or a foreground terminal.
@@ -26,16 +28,18 @@ The TTS path is
   caches.
 
 Homebrew is a deliberate prerequisite so executable downloads are installed
-through its checksum-verifying package flow. Agent-voice is pinned by commit
-and a second tree checksum, while every Qwen model blob is verified against its
+through its checksum-verifying package flow. Agent-voice is installed from the
+committed `HEAD` of the checkout you run setup from (check out a release tag to
+install that release), while every Qwen model blob is verified against its
 content-addressed Git or SHA-256 digest. Setup never executes a `curl | sh`
 pipeline, keeping it usable on managed work laptops.
 
 ## Run
 
 ```bash
-chmod +x setup.sh
-./setup.sh
+git clone https://github.com/keegoid/agent-voice
+cd agent-voice
+./setup/setup.sh
 ```
 
 Interactive terminal runs ask which default voice to install:
@@ -100,7 +104,7 @@ speaker playback.
 
 | Path or endpoint | Purpose |
 | --- | --- |
-| `~/.agent-voice` | App, pinned source, logs, model cache, and backups |
+| `~/.agent-voice` | App, logs, model cache, and backups |
 | `~/.local/bin/agent-speak` | Best-effort helper used by agents |
 | `~/.local/bin/agent-voice-summary` | Strict synthesis/playback helper |
 | `~/.local/bin/agent-voice-session` | Non-launchd supervisor controls |
@@ -211,10 +215,11 @@ bun audition/audition.ts --server http://127.0.0.1:8880 --write-baseline
 
 ## Server configuration
 
-`setup.sh` verifies a pinned agent-voice checkout, applies the tracked
-four-voice `chesapeake_balanced`/`chesapeake_balanced_female`/
-`cool_street_deadpan`/`fig_warm_deadpan` catalog overlay, and delegates runtime setup to that
-temporary verified source. The installed server is configured as follows:
+`setup.sh` takes the committed `HEAD` of the surrounding agent-voice checkout,
+with its four-voice `chesapeake_balanced`/`chesapeake_balanced_female`/
+`cool_street_deadpan`/`fig_warm_deadpan` catalog, and delegates runtime setup to
+agent-voice's own `install.sh`. Uncommitted edits are not installed. The
+installed server is configured as follows:
 
 The temporary source is assembled from a work-approved runtime allowlist. It
 contains only the local server modules, lifecycle and speech helpers, locked
@@ -229,10 +234,8 @@ managed Mac; unrelated integration and development files are not installed.
 3. Uvicorn starts `agent_voice.server:app`, bound only to `127.0.0.1:8880`.
    In the default `launchd` mode, a LaunchAgent named
    `com.keegoid.agent-voice` owns that process. In `session` and `foreground`
-   modes, setup applies the tracked `patches/agent-voice-no-service.patch` to a
-   temporary copy of the verified source so the upstream installer does not
-   write or bootstrap a LaunchAgent. The verified stored source remains
-   unchanged.
+   modes, setup passes `install.sh --no-service`, so no LaunchAgent is written
+   or bootstrapped.
 4. Every lifecycle mode sets `HF_HOME` to
    `~/.agent-voice/model-cache/huggingface`, keeping model data within the
    managed state directory, and writes logs under `~/.agent-voice/logs`.
@@ -271,13 +274,6 @@ the setup-managed Claude hook. Unrelated Claude hooks are preserved.
 
 The setup pins:
 
-- agent-voice commit `e3edd1bc4380893006b304945884102f5110d29c`,
-  including all MLX work on one long-lived thread, plus the repaired Qwen sampler, continuous cue generation, stable
-  per-voice seeding, bounded incremental generation, and phase timing,
-  plus the tracked four-voice
-  `chesapeake_balanced`/`chesapeake_balanced_female`/`cool_street_deadpan`/`fig_warm_deadpan`
-  overlay in `overlays/agent_voice/voices.py`.
-  The pinned runtime also carries the MLX-Audio 0.5.7 upgrade.
 - Qwen model revision `7d3824abff87e49756bb0f83fb5411de75d160c4`.
 
 The Hugging Face cache is content-addressed. Setup recalculates every snapshot

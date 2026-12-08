@@ -20,6 +20,11 @@ the same preset can sometimes land with surprising energy, emotion, or timing.
 
 Version 1 supports macOS Apple Silicon only.
 
+For the full stack (Homebrew dependencies, a checksum-verified Qwen model,
+Claude Code voice cues, an optional LifeOS voice bridge, and an audible
+synthesis test), run [`setup/setup.sh`](setup/README.md) from a clone of this
+repository. It installs that checkout. The steps below install the server alone.
+
 ```bash
 tmp="$(mktemp -d)"
 git clone --depth 1 --branch v0.2.1 https://github.com/keegoid/agent-voice "$tmp/agent-voice"
