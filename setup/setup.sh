@@ -1213,6 +1213,7 @@ main() {
 
   if [[ "$LIFEOS_ONLY" -eq 1 ]]; then
     [[ -f "$LIFEOS_LAUNCHER" ]] || die "LifeOS not found at $CLAUDE_DIR (no $LIFEOS_LAUNCHER)"
+    [[ "$SERVICE_MODE" == "launchd" ]] || die "--lifeos-only needs launchd: the LifeOS voice bridge runs its shim as a LaunchAgent"
     [[ -x "$AGENT_SPEAK" ]] || die "agent-voice is not installed ($AGENT_SPEAK missing); run setup.sh without --lifeos-only first"
     command -v jq >/dev/null || die "jq is required"
     configure_lifeos

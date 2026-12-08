@@ -54,14 +54,14 @@ runs, pass the choice explicitly; noninteractive runs without a choice use the
 same default and never wait for input:
 
 ```bash
-./setup.sh --voice chesapeake_balanced_female
-AGENT_VOICE_SETUP_VOICE=cool_street_deadpan ./setup.sh
+./setup/setup.sh --voice chesapeake_balanced_female
+AGENT_VOICE_SETUP_VOICE=cool_street_deadpan ./setup/setup.sh
 ```
 
 On a managed Mac where `launchctl bootstrap` is unavailable:
 
 ```bash
-./setup.sh --service-mode session
+./setup/setup.sh --service-mode session
 ```
 
 Session mode adds an asynchronous Claude Code `SessionStart` hook. Opening or
@@ -73,7 +73,7 @@ available when Claude Code starts.
 If background processes are also restricted, use foreground mode:
 
 ```bash
-./setup.sh --service-mode foreground
+./setup/setup.sh --service-mode foreground
 ~/.local/bin/agent-voice-session run
 ```
 
@@ -89,12 +89,12 @@ should hear:
 Useful options:
 
 ```bash
-./setup.sh --dry-run
-./setup.sh --no-play
-./setup.sh --voice chesapeake_balanced_female
-./setup.sh --name Fig --startup-phrase "Alone, code. Synced, the Figment!"
-./setup.sh --service-mode session
-./setup.sh --service-mode foreground
+./setup/setup.sh --dry-run
+./setup/setup.sh --no-play
+./setup/setup.sh --voice chesapeake_balanced_female
+./setup/setup.sh --name Fig --startup-phrase "Alone, code. Synced, the Figment!"
+./setup/setup.sh --service-mode session
+./setup/setup.sh --service-mode foreground
 ```
 
 `--no-play` still synthesizes and validates a real WAV; it only suppresses
@@ -128,7 +128,7 @@ and optionally add a phrase spoken once at the start of each new session
 defaults. For automation:
 
 ```bash
-./setup.sh --name Fig --startup-phrase "Alone, code. Synced, the Figment!"
+./setup/setup.sh --name Fig --startup-phrase "Alone, code. Synced, the Figment!"
 AGENT_VOICE_SETUP_NAME=Claudette ./setup.sh
 ```
 
@@ -170,8 +170,8 @@ agent-voice:
 After every LifeOS upgrade:
 
 ```bash
-./setup.sh --lifeos-check   # read-only; non-zero if anything is missing
-./setup.sh --lifeos-only    # re-apply the bridge; no reinstall, no download
+./setup/setup.sh --lifeos-check   # read-only; non-zero if anything is missing
+./setup/setup.sh --lifeos-only    # re-apply the bridge; no reinstall, no download
 ```
 
 If a patch is refused, LifeOS changed the code around it: update its anchor in

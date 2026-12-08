@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { compare, type Audition, type LineMetrics } from "./gate"
-import { decodeWav, pitchStats, wer } from "./metrics"
+import { decodeWav, pitchStats, pitchTrack, wer } from "./metrics"
 
 function toneWav(hz: number, secs = 1, rate = 24000): Uint8Array {
   const n = secs * rate, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))
@@ -58,4 +58,8 @@ test("an across-the-board peak rise or worse intelligibility fails", () => {
 test("a different line set or voice cannot pass", () => {
   expect(compare(baseline, aud(OLD.map((f, i) => line(`other${i}`, f, OLD_P90[i])))).pass).toBe(false)
   expect(compare(baseline, { ...baseline, voice: "cool_street_deadpan" }).pass).toBe(false)
+})
+
+test("pitch analysis refuses a malformed sample rate instead of looping", () => {
+  expect(() => pitchTrack({ rate: 0, x: new Float32Array(16000) } as any)).toThrow(/sample rate/)
 })

@@ -30,6 +30,7 @@ export const readWav = (path: string) => decodeWav(new Uint8Array(readFileSync(p
 
 /** F0 per voiced 40 ms frame (10 ms hop) by normalized autocorrelation, 75-400 Hz. */
 export function pitchTrack({ rate, x }: Wav): number[] {
+  if (!Number.isFinite(rate) || rate < 8000) throw new Error(`unusable WAV sample rate: ${rate}`)
   const win = Math.round(rate * 0.04), hop = Math.round(rate * 0.01)
   const lo = Math.floor(rate / 400), hi = Math.ceil(rate / 75), out: number[] = []
   for (let s = 0; s + win + hi < x.length; s += hop) {
