@@ -5,45 +5,33 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SETUP="$REPO_ROOT/setup.sh"
 SESSION_HELPER="$REPO_ROOT/scripts/agent-voice-session"
-NO_SERVICE_PATCH="$REPO_ROOT/patches/agent-voice-no-service.patch"
-AGENT_VOICE_OVERLAY="$REPO_ROOT/overlays"
+# setup/ lives inside agent-voice and installs that checkout: no pin, overlay or patch.
+AGENT_VOICE_ROOT="$(cd "$REPO_ROOT/.." && pwd)"
 
 bash -n "$SETUP" "$SESSION_HELPER"
 help_output="$("$SETUP" --help)"
 grep -Fq -- '--voice NAME' <<<"$help_output"
-git apply --stat "$NO_SERVICE_PATCH" >/dev/null
-[[ ! -e "$REPO_ROOT/patches/agent-voice-mlx-thread.patch" && ! -e "$REPO_ROOT/patches/agent-voice-clone-voice.patch" ]]
+[[ ! -e "$REPO_ROOT/patches" && ! -e "$REPO_ROOT/overlays" ]]
+! grep -Eq 'AGENT_VOICE_COMMIT="[0-9a-f]{40}"|AGENT_VOICE_TREE_SHA256|git clone' "$SETUP"
 # Cloning lost a blind listen and is gone: no flag offers it and nothing in setup records or downloads it.
 ! grep -Eqi -- '--clone|--voice-reference|clone_model|Base-bf16|freeze_selected_voice' "$SETUP"
-# The pinned agent-voice server has the one-MLX-thread fix and no cloned voices, and the no-service patch still applies.
-pinned_commit="$(sed -n 's/^readonly AGENT_VOICE_COMMIT="\(.*\)"$/\1/p' "$REPO_ROOT/setup.sh")"
-pinned_source="${AGENT_VOICE_SOURCE:-$HOME/.agent-voice/sources/${pinned_commit:0:12}}"
-if [[ -d "$pinned_source/.git" ]]; then
-  patch_check="$(mktemp -d)"
-  git -C "$pinned_source" archive "$pinned_commit" agent_voice/server.py install.sh | tar -x -C "$patch_check"
-  # The commit pin and the tree checksum pin move together; a stale checksum only fails at install time otherwise.
-  pinned_tree="$(sed -n "s/^readonly AGENT_VOICE_TREE_SHA256=\"\(.*\)\"$/\1/p" "$REPO_ROOT/setup.sh")"
-  [[ "$(git -C "$pinned_source" ls-tree -r "$pinned_commit" | shasum -a 256 | awk "{print \$1}")" == "$pinned_tree" ]] ||
-    { echo "AGENT_VOICE_TREE_SHA256 does not match the tree of AGENT_VOICE_COMMIT" >&2; exit 1; }
-  grep -Fq "def _on_mlx_thread(" "$patch_check/agent_voice/server.py"
-  ! grep -Fq "clone_voice" "$patch_check/agent_voice/server.py"
-  grep -Fq "_on_mlx_thread, _generate_transcription_lines" "$patch_check/agent_voice/server.py"
-  git -C "$patch_check" init -q
-  git -C "$patch_check" apply --unidiff-zero --check "$NO_SERVICE_PATCH"
-  rm -rf "$patch_check"
-fi
+# The agent-voice server has the one-MLX-thread fix and no cloned voices; its installer takes --no-service natively.
+grep -Fq "def _on_mlx_thread(" "$AGENT_VOICE_ROOT/agent_voice/server.py"
+! grep -Fq "clone_voice" "$AGENT_VOICE_ROOT/agent_voice/server.py"
+grep -Fq "_on_mlx_thread, _generate_transcription_lines" "$AGENT_VOICE_ROOT/agent_voice/server.py"
+grep -Fq -- '--no-service)' "$AGENT_VOICE_ROOT/install.sh"
 grep -Fq '"cool_street_deadpan": _COOL_STREET_DEADPAN' \
-  "$AGENT_VOICE_OVERLAY/agent_voice/voices.py"
+  "$AGENT_VOICE_ROOT/agent_voice/voices.py"
 grep -Fq '"fig_warm_deadpan": _FIG_WARM_DEADPAN' \
-  "$AGENT_VOICE_OVERLAY/agent_voice/voices.py"
+  "$AGENT_VOICE_ROOT/agent_voice/voices.py"
 grep -Fq '"chesapeake_balanced": _CHESAPEAKE_BALANCED' \
-  "$AGENT_VOICE_OVERLAY/agent_voice/voices.py"
+  "$AGENT_VOICE_ROOT/agent_voice/voices.py"
 grep -Fq '"chesapeake_balanced_female": _CHESAPEAKE_BALANCED_FEMALE' \
-  "$AGENT_VOICE_OVERLAY/agent_voice/voices.py"
+  "$AGENT_VOICE_ROOT/agent_voice/voices.py"
 CHESAPEAKE_DESIGN="A warm adult male British baritone, friendly and steady, not too formal, like someone who's right there with you. Clear, reassuring, but never stiff." \
 CHESAPEAKE_FEMALE_DESIGN="A warm adult female British contralto, friendly and steady, not too formal, like someone who's right there with you. Clear, reassuring, but never stiff. Maintain one consistent speaker identity for the entire output: same timbre, pitch center, age, accent, microphone distance, and vocal texture from sentence to sentence. Emotional swings should change only cadence, pause length, intensity, and emphasis. Do not morph into a different voice, character, register, accent, or age between sentences." \
 PYTHONDONTWRITEBYTECODE=1 \
-PYTHONPATH="$AGENT_VOICE_OVERLAY" python3 -c '
+PYTHONPATH="$AGENT_VOICE_ROOT" python3 -c '
 import os
 
 from agent_voice.voices import VOICE_DESIGNS
@@ -51,7 +39,7 @@ from agent_voice.voices import VOICE_DESIGNS
 assert VOICE_DESIGNS["chesapeake_balanced"] == os.environ["CHESAPEAKE_DESIGN"]
 assert VOICE_DESIGNS["chesapeake_balanced_female"] == os.environ["CHESAPEAKE_FEMALE_DESIGN"]
 '
-[[ "$(grep -Ec '^    "[a-z_]+": _[A-Z_]+,$' "$AGENT_VOICE_OVERLAY/agent_voice/voices.py")" -eq 4 ]]
+[[ "$(grep -Ec '^    "[a-z_]+": _[A-Z_]+,$' "$AGENT_VOICE_ROOT/agent_voice/voices.py")" -eq 4 ]]
 
 SETUP_PATH="$SETUP" bash <<'TEST'
 set -euo pipefail
@@ -376,11 +364,13 @@ TEMP_ROOT="$(mktemp -d "$TMPDIR/manifest.XXXXXX")"
 mkdir -p "$STATE_DIR"
 printf '{"repo":"/old/agent-voice","commit":"38dc656"}\n' >"$STATE_DIR/install-manifest.json"
 SELECTED_VOICE="fig_warm_deadpan"; SERVICE_MODE="launchd"
+check_agent_voice_source >/dev/null
 write_install_manifest
 jq -e --arg repo "$SOURCE_DIR" --arg commit "$AGENT_VOICE_COMMIT" '
-  .repo == $repo and .commit == $commit and .branch == "detached" and .dirty == false
+  .repo == $repo and (.commit | length) == 40 and .commit == $commit
+  and (.dirty | type) == "boolean" and (.branch | length) > 0
   and (.synced_at | test("^20[0-9]{2}-")) and .installer == "agent-voice-setup"
-  and (.overlay.commit | length) == 40 and .default_voice == "fig_warm_deadpan"
+  and (has("overlay") | not) and .default_voice == "fig_warm_deadpan"
 ' "$STATE_DIR/install-manifest.json" >/dev/null
 find "$STATE_DIR/backups" -type f -name install-manifest.json | grep -q .
 TEST

@@ -70,7 +70,7 @@ def test_configure_hermes_updates_config_env_and_writes_backups(tmp_path: Path) 
             "--model",
             "custom-tts",
             "--voice",
-            "warm_wisdom",
+            "chesapeake_balanced_female",
         ],
         tmp_path,
     )
@@ -81,7 +81,7 @@ def test_configure_hermes_updates_config_env_and_writes_backups(tmp_path: Path) 
     loaded = _load_yaml(updated_config)
     assert loaded["tts"]["provider"] == "openai"
     assert loaded["tts"]["openai"]["model"] == "custom-tts"
-    assert loaded["tts"]["openai"]["voice"] == "warm_wisdom"
+    assert loaded["tts"]["openai"]["voice"] == "chesapeake_balanced_female"
     assert loaded["tts"]["openai"]["base_url"] == "http://127.0.0.1:9999/v1"
     assert loaded["voice"]["auto_tts"] is True
     assert "VOICE_TOOLS_OPENAI_KEY=old-value" in updated_env

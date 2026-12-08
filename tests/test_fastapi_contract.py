@@ -115,7 +115,7 @@ def test_notify_endpoint_accepts_legacy_payload_and_plays_voice(
         json={
             "title": "PAI **Done**",
             "message": "PAI finished `task`;\n\ncost is $5 | grep; see foo/../bar.",
-            "voice_id": "cyberpunk_cool",
+            "voice_id": "cool_street_deadpan",
         },
     )
 
@@ -123,10 +123,10 @@ def test_notify_endpoint_accepts_legacy_payload_and_plays_voice(
     data = response.json()
     assert data["status"] == "success"
     assert data["voice_played"] is True
-    assert data["voice"] == "cyberpunk_cool"
+    assert data["voice"] == "cool_street_deadpan"
     assert seen["desktop"] == ("PAI Done", "PAI finished task; cost is $5 | grep; see foo/../bar.")
     assert seen["generation"]["text"] == "PAI finished task;\n\ncost is $5 | grep; see foo/../bar."
-    assert seen["generation"]["instruct"] == server.VOICE_DESIGNS["cyberpunk_cool"]
+    assert seen["generation"]["instruct"] == server.VOICE_DESIGNS["cool_street_deadpan"]
     assert seen["played"] == b"RIFFfakeWAVEfmt "
 
 
@@ -390,7 +390,7 @@ def test_speak_spool_uses_existing_notification_audio_path(
     spool.mkdir()
     request_path = spool / "request.json"
     request_path.write_text(
-        json.dumps({"message": "hello from spool", "voice_id": "warm_wisdom", "language": "English"}),
+        json.dumps({"message": "hello from spool", "voice_id": "chesapeake_balanced_female", "language": "English"}),
         encoding="utf-8",
     )
     monkeypatch.setenv("AGENT_VOICE_SPOOL_DIR", str(spool))
@@ -406,7 +406,7 @@ def test_speak_spool_uses_existing_notification_audio_path(
     assert played == [
         {
             "text": "hello from spool",
-            "voice": "warm_wisdom",
+            "voice": "chesapeake_balanced_female",
             "instruct": None,
             "language": "English",
         }
@@ -481,7 +481,7 @@ def test_speech_rejects_whitespace_only_input() -> None:
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "   ", "voice": "cyberpunk_cool", "response_format": "wav"},
+        json={"input": "   ", "voice": "cool_street_deadpan", "response_format": "wav"},
     )
 
     assert response.status_code == 400
@@ -520,7 +520,7 @@ def test_speech_accepts_long_input_without_character_cap(monkeypatch: pytest.Mon
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "long agent summary. " * 500, "voice": "cyberpunk_cool", "response_format": "wav"},
+        json={"input": "long agent summary. " * 500, "voice": "cool_street_deadpan", "response_format": "wav"},
     )
 
     assert response.status_code == 200
@@ -539,7 +539,7 @@ def test_speech_accepts_hermes_mp3_response_format(monkeypatch: pytest.MonkeyPat
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "hello", "voice": "cyberpunk_cool", "response_format": "mp3"},
+        json={"input": "hello", "voice": "cool_street_deadpan", "response_format": "mp3"},
     )
 
     assert response.status_code == 200
@@ -564,7 +564,7 @@ def test_speech_reports_generation_phase_timing_headers(monkeypatch: pytest.Monk
     patch_generation(monkeypatch, app, fake_generation)
     response = TestClient(app).post(
         "/v1/audio/speech",
-        json={"input": "hello", "voice": "cyberpunk_cool", "response_format": "wav"},
+        json={"input": "hello", "voice": "cool_street_deadpan", "response_format": "wav"},
     )
 
     assert response.status_code == 200
@@ -586,7 +586,7 @@ def test_speech_accepts_hermes_opus_response_format(monkeypatch: pytest.MonkeyPa
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "hello", "voice": "cyberpunk_cool", "response_format": "opus"},
+        json={"input": "hello", "voice": "cool_street_deadpan", "response_format": "opus"},
     )
 
     assert response.status_code == 200
@@ -647,7 +647,7 @@ def test_speech_returns_503_when_ffmpeg_is_missing_for_mp3(monkeypatch: pytest.M
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "hello", "voice": "cyberpunk_cool", "response_format": "mp3"},
+        json={"input": "hello", "voice": "cool_street_deadpan", "response_format": "mp3"},
     )
 
     assert response.status_code == 503
@@ -894,7 +894,7 @@ def test_audio_speech_returns_502_after_suspiciously_short_retry_fails(monkeypat
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "This status should not play a clipped half second output", "voice": "cyberpunk_cool"},
+        json={"input": "This status should not play a clipped half second output", "voice": "cool_street_deadpan"},
     )
 
     assert response.status_code == 502
@@ -967,7 +967,7 @@ def test_audio_speech_returns_502_after_suspiciously_long_retry_fails(monkeypatc
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "Short status should not run for minutes", "voice": "cyberpunk_cool"},
+        json={"input": "Short status should not run for minutes", "voice": "cool_street_deadpan"},
     )
 
     assert response.status_code == 502
@@ -1340,7 +1340,7 @@ def test_speech_rejects_unsupported_response_format() -> None:
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "hello", "voice": "cyberpunk_cool", "response_format": "ogg"},
+        json={"input": "hello", "voice": "cool_street_deadpan", "response_format": "ogg"},
     )
 
     assert response.status_code == 400
@@ -1357,7 +1357,7 @@ def test_speech_returns_500_when_generation_produces_no_audio(monkeypatch: pytes
 
     response = client.post(
         "/v1/audio/speech",
-        json={"input": "hello", "voice": "cyberpunk_cool", "response_format": "wav"},
+        json={"input": "hello", "voice": "cool_street_deadpan", "response_format": "wav"},
     )
 
     assert response.status_code == 500

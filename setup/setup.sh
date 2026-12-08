@@ -4,8 +4,6 @@
 set -Eeuo pipefail
 
 readonly AGENT_VOICE_REPO_URL="https://github.com/keegoid/agent-voice.git"
-readonly AGENT_VOICE_COMMIT="7deef1b7472196559d9c9c74d2b768af9bf729bd"
-readonly AGENT_VOICE_TREE_SHA256="d59c64e7deef31d0e5cc220402deb556941a8ffc3b219a72258ca33e7bea9959"
 readonly QWEN_MODEL_ID="mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 readonly QWEN_MODEL_REVISION="7d3824abff87e49756bb0f83fb5411de75d160c4"
 readonly VOICE_SERVER_URL="http://127.0.0.1:8880"
@@ -16,9 +14,10 @@ readonly CLAUDE_BLOCK_END="<!-- agent-voice-setup:claude-end -->"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${AGENT_VOICE_HOME:-$HOME/.agent-voice}"
-SOURCE_DIR="$STATE_DIR/sources/${AGENT_VOICE_COMMIT:0:12}"
-NO_SERVICE_PATCH="$SCRIPT_DIR/patches/agent-voice-no-service.patch"
-AGENT_VOICE_OVERLAY="$SCRIPT_DIR/overlays"
+# setup.sh lives in agent-voice's setup/ folder and installs the agent-voice checkout it sits in
+# (its committed HEAD), so there is no second copy, commit pin or tree checksum to keep in step.
+SOURCE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+AGENT_VOICE_COMMIT=""
 SESSION_HELPER_SOURCE="$SCRIPT_DIR/scripts/agent-voice-session"
 BACKUP_ID="setup-$(date '+%Y%m%d%H%M%S')-$$"
 BACKUP_DIR="$STATE_DIR/backups/$BACKUP_ID"
@@ -309,43 +308,15 @@ install_dependencies() {
   ensure_formula ffmpeg
 }
 
-verify_agent_voice_source() {
-  local source="$1"
-  local actual_commit actual_tree
-  actual_commit="$(git -C "$source" rev-parse HEAD)"
-  [[ "$actual_commit" == "$AGENT_VOICE_COMMIT" ]] ||
-    die "agent-voice commit mismatch: expected $AGENT_VOICE_COMMIT, got $actual_commit"
-
-  actual_tree="$(git -C "$source" ls-tree -r HEAD | shasum -a 256 | awk '{print $1}')"
-  [[ "$actual_tree" == "$AGENT_VOICE_TREE_SHA256" ]] ||
-    die "agent-voice tree checksum mismatch: expected $AGENT_VOICE_TREE_SHA256, got $actual_tree"
-}
-
-clone_agent_voice() {
-  local clone_parent staged_source
-
-  if [[ -d "$SOURCE_DIR/.git" ]]; then
-    say "Verifying existing pinned agent-voice clone"
-    verify_agent_voice_source "$SOURCE_DIR"
-    return 0
+check_agent_voice_source() {
+  [[ -x "$SOURCE_DIR/install.sh" && -f "$SOURCE_DIR/agent_voice/server.py" ]] ||
+    die "setup.sh must run from inside an agent-voice checkout (no install.sh or agent_voice/ in $SOURCE_DIR)"
+  AGENT_VOICE_COMMIT="$(git -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null)" ||
+    die "agent-voice source is not a git checkout: $SOURCE_DIR"
+  if [[ -n "$(git -C "$SOURCE_DIR" status --porcelain 2>/dev/null)" ]]; then
+    say "Uncommitted changes in $SOURCE_DIR are not installed; installing committed ${AGENT_VOICE_COMMIT:0:12}"
   fi
-  [[ ! -e "$SOURCE_DIR" ]] || die "source path exists but is not a git clone: $SOURCE_DIR"
-
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    would git clone "$AGENT_VOICE_REPO_URL" "$SOURCE_DIR"
-    would git -C "$SOURCE_DIR" checkout --detach "$AGENT_VOICE_COMMIT"
-    would verify-agent-voice-tree "$AGENT_VOICE_TREE_SHA256"
-    return 0
-  fi
-
-  clone_parent="$(dirname "$SOURCE_DIR")"
-  mkdir -p "$clone_parent"
-  staged_source="$TEMP_ROOT/agent-voice"
-  git clone --no-checkout "$AGENT_VOICE_REPO_URL" "$staged_source"
-  git -C "$staged_source" checkout --detach "$AGENT_VOICE_COMMIT"
-  verify_agent_voice_source "$staged_source"
-  mv "$staged_source" "$SOURCE_DIR"
-  say "Cloned verified agent-voice commit $AGENT_VOICE_COMMIT"
+  say "Installing agent-voice ${AGENT_VOICE_COMMIT:0:12} from $SOURCE_DIR"
 }
 
 is_managed_session_helper() {
@@ -423,9 +394,6 @@ prepare_install_source() {
   local source_archive="$TEMP_ROOT/agent-voice-source.tar"
   local relative rendered original_mode
 
-  [[ -f "$AGENT_VOICE_OVERLAY/agent_voice/voices.py" ]] ||
-    die "missing agent-voice overlay: $AGENT_VOICE_OVERLAY"
-  [[ -f "$NO_SERVICE_PATCH" ]] || die "missing no-service patch: $NO_SERVICE_PATCH"
   git -C "$SOURCE_DIR" archive --format=tar HEAD -o "$source_archive" \
     install.sh \
     pyproject.toml \
@@ -441,11 +409,9 @@ prepare_install_source() {
     scripts/agent-voice-summary
   mkdir -p "$patched_source"
   tar -xf "$source_archive" -C "$patched_source"
-  cp "$AGENT_VOICE_OVERLAY/README.md" "$patched_source/README.md"
-  cp "$AGENT_VOICE_OVERLAY/agent_voice/voices.py" "$patched_source/agent_voice/voices.py"
-  # The pinned commit runs all MLX work on one thread (agent-voice PR #25, kept by #26).
+  # agent-voice runs all MLX work on one thread (PR #25, kept by #26); never install a server without it.
   grep -Fq "def _on_mlx_thread(" "$patched_source/agent_voice/server.py" ||
-    die "the pinned agent-voice server lacks the one-MLX-thread fix"
+    die "this agent-voice server lacks the one-MLX-thread fix"
   strip_agent_voice_configure_command "$patched_source/scripts/agent-voice"
   for relative in \
     agent_voice/server.py \
@@ -461,11 +427,6 @@ prepare_install_source() {
     chmod "$original_mode" "$rendered" || return 1
     mv "$rendered" "$patched_source/$relative"
   done
-  if [[ "$SERVICE_MODE" != "launchd" ]]; then
-    git -C "$patched_source" apply --unidiff-zero --check "$NO_SERVICE_PATCH" ||
-      die "the no-service patch no longer matches the pinned agent-voice installer"
-    git -C "$patched_source" apply --unidiff-zero "$NO_SERVICE_PATCH"
-  fi
   printf '%s\n' "$patched_source"
 }
 
@@ -473,17 +434,14 @@ install_agent_voice() {
   local install_source="$SOURCE_DIR"
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    would apply-voice-overlay "$AGENT_VOICE_OVERLAY"
     if [[ "$SERVICE_MODE" == "launchd" ]]; then
-      would patched-agent-voice-install --source-dir verified-source --no-codex-config
+      would agent-voice-install --source-dir "$SOURCE_DIR@HEAD" --no-codex-config
     else
-      would apply-no-service-patch "$NO_SERVICE_PATCH"
-      would patched-agent-voice-install --source-dir verified-source --no-codex-config --no-service
+      would agent-voice-install --source-dir "$SOURCE_DIR@HEAD" --no-codex-config --no-service
     fi
     return 0
   fi
 
-  [[ -x "$SOURCE_DIR/install.sh" ]] || die "verified source is missing executable install.sh"
   install_source="$(prepare_install_source)"
   # mlx only ships wheels for cp312-cp314; keep uv off newer system Pythons.
   export UV_PYTHON="${UV_PYTHON:-3.13}"
@@ -497,13 +455,12 @@ install_agent_voice() {
 
 # Records what is actually installed. Same keys sync-installed writes (repo,
 # branch, commit, dirty, synced_at), which agent-pr-flow reads to flag install
-# drift; repo is the pinned source clone, so a different working repo is not
-# mistaken for the installed one. installer/overlay say the pinned commit was
-# installed with this repo's overlays on top.
+# drift; repo is this agent-voice checkout and commit is the HEAD that was
+# installed, so new commits not yet installed show up as drift.
 write_install_manifest() {
-  local manifest="$STATE_DIR/install-manifest.json" temp setup_commit setup_dirty=false
-  setup_commit="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
-  [[ -z "$(git -C "$SCRIPT_DIR" status --porcelain 2>/dev/null)" ]] || setup_dirty=true
+  local manifest="$STATE_DIR/install-manifest.json" temp branch dirty=false
+  branch="$(git -C "$SOURCE_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
+  [[ -z "$(git -C "$SOURCE_DIR" status --porcelain 2>/dev/null)" ]] || dirty=true
   if [[ "$DRY_RUN" -eq 1 ]]; then
     would write "$manifest" "commit=$AGENT_VOICE_COMMIT"
     return 0
@@ -513,15 +470,13 @@ write_install_manifest() {
     --arg repo "$SOURCE_DIR" \
     --arg commit "$AGENT_VOICE_COMMIT" \
     --arg url "$AGENT_VOICE_REPO_URL" \
-    --arg setup "$SCRIPT_DIR" \
-    --arg setup_commit "$setup_commit" \
-    --argjson setup_dirty "$setup_dirty" \
+    --arg branch "$branch" \
+    --argjson dirty "$dirty" \
     --arg voice "$SELECTED_VOICE" \
     --arg mode "$SERVICE_MODE" \
     --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    '{repo: $repo, branch: "detached", commit: $commit, dirty: false, synced_at: $at,
+    '{repo: $repo, branch: $branch, commit: $commit, dirty: $dirty, synced_at: $at,
       remote: $url, installer: "agent-voice-setup",
-      overlay: {repo: $setup, commit: $setup_commit, dirty: $setup_dirty},
       default_voice: $voice, service_mode: $mode}' >"$temp"
   backup_path "$manifest"
   mv "$temp" "$manifest"
@@ -1256,7 +1211,7 @@ main() {
   fi
 
   install_dependencies
-  clone_agent_voice
+  check_agent_voice_source
   prepare_service_transition
   install_agent_voice
   install_session_helper

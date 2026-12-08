@@ -120,7 +120,7 @@ def test_agent_speak_spools_when_helper_cannot_reach_server(tmp_path: Path) -> N
     )
 
     result = run_with_home(
-        [str(agent_speak), "--voice", "warm_wisdom", "hello from sandbox"],
+        [str(agent_speak), "--voice", "chesapeake_balanced_female", "hello from sandbox"],
         tmp_path,
         extra_env={
             "AGENT_VOICE_HELPER": str(helper),
@@ -135,7 +135,7 @@ def test_agent_speak_spools_when_helper_cannot_reach_server(tmp_path: Path) -> N
     assert len(queued) == 1
     payload = json.loads(queued[0].read_text(encoding="utf-8"))
     assert payload["message"] == "hello from sandbox"
-    assert payload["voice_id"] == "warm_wisdom"
+    assert payload["voice_id"] == "chesapeake_balanced_female"
 
 
 def test_agent_speak_spool_temp_template_is_portable(tmp_path: Path) -> None:
@@ -337,7 +337,7 @@ def test_agent_voice_summary_calls_mock_server_and_writes_output(tmp_path: Path)
                 "--server",
                 server.url,
                 "--voice",
-                "cyberpunk_cool",
+                "cool_street_deadpan",
                 "--output",
                 str(output),
                 "--no-play",
@@ -351,7 +351,7 @@ def test_agent_voice_summary_calls_mock_server_and_writes_output(tmp_path: Path)
     assert len(server.requests) == 1
     request = server.requests[0].body
     assert request["input"] == "hello from tests"
-    assert request["voice"] == "cyberpunk_cool"
+    assert request["voice"] == "cool_street_deadpan"
     assert request.get("model", "qwen3-tts") == "qwen3-tts"
 
 
@@ -456,9 +456,9 @@ def test_agent_voice_summary_rejects_invalid_max_tokens(tmp_path: Path) -> None:
 def test_agent_voice_summary_rejects_voice_not_advertised_by_server(tmp_path: Path) -> None:
     helper = require_executable("agent-voice-summary")
 
-    with MockSpeechServer(voices=["warm_wisdom"]) as server:
+    with MockSpeechServer(voices=["chesapeake_balanced_female"]) as server:
         result = run_with_home(
-            [str(helper), "--server", server.url, "--voice", "cyberpunk_cool", "--no-play", "hello"],
+            [str(helper), "--server", server.url, "--voice", "cool_street_deadpan", "--no-play", "hello"],
             tmp_path,
         )
 
@@ -470,7 +470,7 @@ def test_agent_voice_summary_allows_custom_instruct_without_listed_voice(tmp_pat
     helper = require_executable("agent-voice-summary")
     output = tmp_path / "summary.wav"
 
-    with MockSpeechServer(voices=["warm_wisdom"]) as server:
+    with MockSpeechServer(voices=["chesapeake_balanced_female"]) as server:
         result = run_with_home(
             [
                 str(helper),

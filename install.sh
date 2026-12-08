@@ -26,10 +26,11 @@ DRY_RUN=0
 SOURCE_DIR="${AGENT_VOICE_SOURCE_DIR:-}"
 TEST_MODE="${AGENT_VOICE_TEST_MODE:-0}"
 CODEX_CONFIG_MODE="${AGENT_VOICE_INSTALL_CODEX_CONFIG:-ask}"
+INSTALL_SERVICE=1
 
 usage() {
   cat <<'USAGE'
-Usage: install.sh [--dry-run] [--source-dir PATH] [--ref REF] [--archive-sha256 SHA256] [--codex-config|--no-codex-config]
+Usage: install.sh [--dry-run] [--source-dir PATH] [--ref REF] [--archive-sha256 SHA256] [--codex-config|--no-codex-config] [--no-service]
 USAGE
 }
 
@@ -61,6 +62,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-codex-config)
       CODEX_CONFIG_MODE="no"
+      shift
+      ;;
+    --no-service)
+      INSTALL_SERVICE=0
       shift
       ;;
     -h|--help)
@@ -460,7 +465,11 @@ case ":$PATH:" in
   *":$LOCAL_BIN:"*) ;;
   *) warn "Warning: $LOCAL_BIN is not on PATH; add it to your shell profile to use agent-voice commands." ;;
 esac
-write_plist
+if [[ "$INSTALL_SERVICE" -eq 1 ]]; then
+  write_plist
+else
+  say "Skipped launchd service installation"
+fi
 
 case "$CODEX_CONFIG_MODE" in
   yes|YES|true|TRUE|1)
@@ -493,7 +502,7 @@ esac
 
 remove_legacy_artifacts
 
-if [[ "$TEST_MODE" != "1" && "$DRY_RUN" -ne 1 ]]; then
+if [[ "$INSTALL_SERVICE" -eq 1 && "$TEST_MODE" != "1" && "$DRY_RUN" -ne 1 ]]; then
   start_launchd_service
 fi
 
