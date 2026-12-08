@@ -29,8 +29,14 @@ export function spokenText(raw: string): string {
     .trim()
 }
 
-/** pkill -f pattern for the afplay that agent-voice-summary starts on its mktemp WAV. */
-export const SUMMARY_AFPLAY_PATTERN = "afplay .*/agent-voice-summary\\.[A-Za-z0-9]+/summary\\.wav$"
+/** The shim's own TMPDIR: agent-voice-summary makes its WAV dir here, so stop can tell our audio from other agents'. */
+export const SHIM_TMPDIR = join(process.env.AGENT_VOICE_HOME ?? join(homedir(), ".agent-voice"), "lifeos", "tmp")
+
+/** pkill -f pattern for the afplay agent-voice-summary starts on a WAV under tmpDir, and nothing else. */
+export function summaryAfplayPattern(tmpDir: string): string {
+  const dir = tmpDir.replace(/\/+$/, "").replace(/[.*+?^${}()|[\]\\]/g, (c) => "\\" + c)
+  return dir + "/agent-voice-summary\\.[A-Za-z0-9]+/summary\\.wav$"
+}
 
 export type Speaker = (text: string) => ChildProcess
 
@@ -38,8 +44,8 @@ export function createShim(opts: { speak: Speaker; log?: (line: string) => void;
   const log = opts.log ?? (() => {})
   // agent-voice-summary runs afplay in its own session, so ending our process
   // group leaves the audio playing; stop also ends that afplay. Only afplay
-  // playing agent-voice-summary's own temp WAV is stopped, never other audio.
-  const silence = opts.silence ?? (() => { try { spawn("pkill", ["-f", SUMMARY_AFPLAY_PATTERN], { stdio: "ignore" }) } catch {} })
+  // playing a WAV under the shim's own TMPDIR is stopped, never other agents' audio.
+  const silence = opts.silence ?? (() => { try { spawn("pkill", ["-f", summaryAfplayPattern(SHIM_TMPDIR)], { stdio: "ignore" }) } catch {} })
   const queue: string[] = []
   let current: ChildProcess | null = null
   let draining = false
@@ -110,6 +116,7 @@ export function agentSpeak(bin: string, voice: string | undefined): Speaker {
         AGENT_VOICE_SPEAK_SYNC: "1",
         AGENT_VOICE_SPEAK_LOCK_WAIT_SECONDS: process.env.AGENT_VOICE_SPEAK_LOCK_WAIT_SECONDS ?? "30",
         AGENT_VOICE_SPEAKER_LABEL_ENABLED: "0",
+        TMPDIR: SHIM_TMPDIR,
         ...(voice ? { AGENT_VOICE_VOICE: voice } : {}),
       },
     })
@@ -121,6 +128,7 @@ if (import.meta.main) {
   const voice = process.env.AGENT_VOICE_VOICE || undefined
   const logDir = process.env.VOICE_SHIM_LOG_DIR ?? join(homedir(), ".agent-voice/logs")
   mkdirSync(logDir, { recursive: true })
+  mkdirSync(SHIM_TMPDIR, { recursive: true })
   const log = (line: string) => appendFileSync(join(logDir, "voice-shim.log"), `${new Date().toISOString()} ${line}\n`)
   const shim = createShim({ speak: agentSpeak(bin, voice), log })
   Bun.serve({ hostname: "127.0.0.1", port, fetch: shim.handle }) // localhost only

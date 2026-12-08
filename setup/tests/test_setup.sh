@@ -393,13 +393,19 @@ mine="\"$AGENT_VOICE_SESSION\" start"
 jq -n --arg mine "$mine" '{hooks: {SessionStart: [{hooks: [{type: "command", command: $mine}, {type: "command", command: "other-tool start"}]}]}}' >"$CLAUDE_SETTINGS"
 SERVICE_MODE="launchd"; configure_claude_session_hook
 jq -e '.hooks.SessionStart == [{hooks: [{type: "command", command: "other-tool start"}]}]' "$CLAUDE_SETTINGS" >/dev/null
-jq -n --arg mine "\"$AGENT_SPEAK\" ''\'''old''\'''" '{hooks: {SessionStart: [{matcher: "startup", hooks: [{type: "command", command: $mine}, {type: "command", command: "keep-me"}]}]}}' >"$CLAUDE_SETTINGS"
+mine="AGENT_VOICE_SPEAK_LOCK_WAIT_SECONDS=10 \"$AGENT_SPEAK\" 'old' >/dev/null 2>&1 || true"
+user="\"$AGENT_SPEAK\" 'my own greeting'"
+jq -n --arg mine "$mine" --arg user "$user" '{hooks: {SessionStart: [{matcher: "startup", hooks: [{type: "command", command: $mine}, {type: "command", command: $user}, {type: "command", command: "keep-me"}]}]}}' >"$CLAUDE_SETTINGS"
 STARTUP_PHRASE=""; configure_claude_startup_hook
-jq -e '.hooks.SessionStart == [{matcher: "startup", hooks: [{type: "command", command: "keep-me"}]}]' "$CLAUDE_SETTINGS" >/dev/null
+jq -e --arg user "$user" '.hooks.SessionStart == [{matcher: "startup", hooks: [{type: "command", command: $user}, {type: "command", command: "keep-me"}]}]' "$CLAUDE_SETTINGS" >/dev/null
 snap="$REVIEW_ROOT/snapshot"; mkdir -p "$snap"; printf x >"$snap/model.safetensors"
 if verify_hugging_face_snapshot python3 "$snap" 2>/dev/null; then echo "regular snapshot file accepted" >&2; exit 1; fi
+SERVICE_MODE="session"; cp "$CLAUDE_SETTINGS" "$REVIEW_ROOT/before.json"
+grep -Fq "LifeOS voice bridge skipped" <<<"$(configure_lifeos)"
+cmp -s "$CLAUDE_SETTINGS" "$REVIEW_ROOT/before.json"
 TEST
 rm -rf "$review_root"
 ! grep -Fq 'agent-voice-setup-dry-run' "$SETUP"
+grep -Fq 'archive --format=tar "$AGENT_VOICE_COMMIT"' "$SETUP"
 
 printf 'setup tests passed\n'

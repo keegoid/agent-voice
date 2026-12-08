@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { spawn } from "node:child_process"
-import { createShim, spokenText, SUMMARY_AFPLAY_PATTERN } from "./voice-shim"
+import { createShim, spokenText, summaryAfplayPattern } from "./voice-shim"
 
 const post = (path: string, body?: unknown) =>
   new Request(`http://127.0.0.1${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) })
@@ -61,10 +61,11 @@ test("health reports the engine; unknown paths 404", async () => {
   expect((await shim.handle(new Request("http://127.0.0.1/nope"))).status).toBe(404)
 })
 
-test("stop only targets agent-voice-summary's own afplay", () => {
-  const re = new RegExp(SUMMARY_AFPLAY_PATTERN)
-  expect(re.test("/usr/bin/afplay /var/folders/xz/T/agent-voice-summary.Ab12Cd/summary.wav")).toBe(true)
-  expect(re.test("/usr/bin/afplay /tmp/agent-voice-summary.XyZ987/summary.wav")).toBe(true)
+test("stop only targets afplay under the shim's own TMPDIR", () => {
+  const re = new RegExp(summaryAfplayPattern("/Users/me/.agent-voice/lifeos/tmp/"))
+  expect(re.test("/usr/bin/afplay /Users/me/.agent-voice/lifeos/tmp/agent-voice-summary.Ab12Cd/summary.wav")).toBe(true)
+  expect(re.test("/usr/bin/afplay /var/folders/xz/T/agent-voice-summary.Ab12Cd/summary.wav")).toBe(false)
   expect(re.test("/usr/bin/afplay /Users/me/Music/song.mp3")).toBe(false)
-  expect(re.test("/usr/bin/afplay /tmp/other/summary.wav")).toBe(false)
+  expect(new RegExp(summaryAfplayPattern("/tmp/a.b(c)")).test("afplay /tmp/a.b(c)/agent-voice-summary.X1/summary.wav")).toBe(true)
+  expect(new RegExp(summaryAfplayPattern("/tmp/a.b(c)")).test("afplay /tmp/aXb(c)/agent-voice-summary.X1/summary.wav")).toBe(false)
 })

@@ -394,7 +394,7 @@ prepare_install_source() {
   local source_archive="$TEMP_ROOT/agent-voice-source.tar"
   local relative rendered original_mode
 
-  git -C "$SOURCE_DIR" archive --format=tar HEAD -o "$source_archive" \
+  git -C "$SOURCE_DIR" archive --format=tar "$AGENT_VOICE_COMMIT" -o "$source_archive" \
     install.sh \
     pyproject.toml \
     uv.lock \
@@ -447,6 +447,9 @@ install_agent_voice() {
   export UV_PYTHON="${UV_PYTHON:-3.13}"
   if [[ "$SERVICE_MODE" == "launchd" ]]; then
     "$install_source/install.sh" --source-dir "$install_source" --no-codex-config
+    # Keep the server down until download_qwen_model has verified the snapshot;
+    # start_selected_service brings it back.
+    launchctl bootout "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1 || true
   else
     "$install_source/install.sh" --source-dir "$install_source" --no-codex-config --no-service
   fi
@@ -785,7 +788,7 @@ configure_claude_startup_hook() {
     | .hooks.SessionStart = (
         [(.hooks.SessionStart // [])[]
           | if .matcher? == "startup"
-            then .hooks = [(.hooks // [])[] | select(((.command? // "") | (contains($quoted) or startswith($bare))) | not)]
+            then .hooks = [(.hooks // [])[] | select(((.command? // "") | ((contains($quoted) or startswith($bare)) and endswith(" >/dev/null 2>&1 || true"))) | not)]
             else .
             end
           | select((.hooks | length) > 0)
@@ -930,21 +933,12 @@ install_voice_shim() {
   domain="gui/$(id -u)"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     would install -m 644 "$LIFEOS_SOURCE/voice-shim.ts" "$LIFEOS_SOURCE/voice-patches.ts" "$LIFEOS_STATE/"
-    if [[ "$SERVICE_MODE" == "launchd" ]]; then
-      would write "$VOICE_SHIM_PLIST" "voice=$SELECTED_VOICE"
-      would launchctl bootstrap "$domain" "$VOICE_SHIM_PLIST"
-    else
-      would skip-voice-shim-launchagent "$SERVICE_MODE"
-    fi
+    would write "$VOICE_SHIM_PLIST" "voice=$SELECTED_VOICE"
+    would launchctl bootstrap "$domain" "$VOICE_SHIM_PLIST"
     return 0
   fi
-  mkdir -p "$LIFEOS_STATE" "$STATE_DIR/logs"
+  mkdir -p "$LIFEOS_STATE" "$STATE_DIR/logs" "$(dirname "$VOICE_SHIM_PLIST")"
   install -m 644 "$LIFEOS_SOURCE/voice-shim.ts" "$LIFEOS_SOURCE/voice-patches.ts" "$LIFEOS_STATE/"
-  if [[ "$SERVICE_MODE" != "launchd" ]]; then
-    say "Service mode $SERVICE_MODE: no voice-shim LaunchAgent. For LifeOS speech, run: AGENT_VOICE_VOICE=$SELECTED_VOICE bun $LIFEOS_STATE/voice-shim.ts"
-    return 0
-  fi
-  mkdir -p "$(dirname "$VOICE_SHIM_PLIST")"
   rendered="$(mktemp "$TEMP_ROOT/voice-shim-plist.XXXXXX")"
   render_voice_shim_plist "$bun_path" >"$rendered"
   plutil -lint "$rendered" >/dev/null || die "rendered voice shim plist is invalid"
@@ -986,6 +980,10 @@ apply_lifeos_patches() {
 }
 
 configure_lifeos() {
+  if [[ "$SERVICE_MODE" != "launchd" ]]; then
+    say "LifeOS voice bridge skipped: it runs its shim as a LaunchAgent, and service mode is $SERVICE_MODE. LifeOS keeps its own speech."
+    return 0
+  fi
   require_bun
   say "Configuring the LifeOS voice bridge: shim on :$VOICE_SHIM_PORT, settings, and hook patches"
   configure_lifeos_settings
@@ -1028,7 +1026,12 @@ lifeos_check() {
 start_selected_service() {
   case "$SERVICE_MODE" in
     launchd)
-      return 0
+      say "Starting the agent-voice LaunchAgent (model verified)"
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        would launchctl bootstrap "gui/$(id -u)" "$LAUNCHD_PLIST"
+      else
+        restart_launchd_job "gui/$(id -u)" "$LAUNCHD_LABEL" "$LAUNCHD_PLIST"
+      fi
       ;;
     session)
       say "Starting restart-capable user-session voice supervisor"

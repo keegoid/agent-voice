@@ -129,8 +129,9 @@ async function main() {
     return 1
   }
   const clips = flag("--from-clips") ? resolve(arg("--from-clips")!) : undefined
-  // Quote the clip path for the shell; $i stays live so the loop picks each line.
-  const candidateClip = clips ? `"${clips.replaceAll("\"", "\\\"")}/$i-${arg("--label", "candidate")}.wav"` : undefined
+  // Single-quote the clip dir and label for the shell; only "$i" stays live so the loop picks each line.
+  const sq = (v: string) => `'${v.replaceAll("'", `'\\''`)}'`
+  const candidateClip = clips ? `${sq(clips + "/")}"$i"${sq(`-${arg("--label", "candidate")}.wav`)}` : undefined
   const play = writePlayScript(out, !!reference, candidateClip)
   console.log(`Audition passed the numbers. Final gate is Keegan's ear: ${play}`)
   return 0
