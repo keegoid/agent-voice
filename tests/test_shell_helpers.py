@@ -766,12 +766,13 @@ def test_sync_installed_refuses_no_verify_for_setup_made_install(tmp_path: Path)
     assert not (state / "install-args.txt").exists()
 
 
-def test_sync_installed_refuses_an_unreadable_manifest(tmp_path: Path) -> None:
+@pytest.mark.parametrize("content", ['{"installer": "agent-voice-setup",', "", "[]"])
+def test_sync_installed_refuses_an_unreadable_manifest(tmp_path: Path, content: str) -> None:
     helper = require_executable("sync-installed")
     source = _make_git_source_with_installer(tmp_path)
     state = tmp_path / "state"
     state.mkdir()
-    (state / "install-manifest.json").write_text('{"installer": "agent-voice-setup",', encoding="utf-8")
+    (state / "install-manifest.json").write_text(content, encoding="utf-8")
 
     result = subprocess.run(
         [str(helper), "--source-dir", str(source), "--state-dir", str(state)],
