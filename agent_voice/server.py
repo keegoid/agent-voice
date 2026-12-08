@@ -1767,7 +1767,7 @@ async def audio_transcriptions(
         tmp_path = tmp.name
 
     try:
-        stt_model = get_stt_model()
+        stt_model = await run_in_threadpool(get_stt_model)  # first load queues on the MLX thread too
         gen_kwargs = {
             key: value
             for key, value in {

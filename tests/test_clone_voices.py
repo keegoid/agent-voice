@@ -145,3 +145,43 @@ def test_a_non_utf8_transcript_skips_that_voice_without_breaking_health(voices_d
     assert server.clone_voice("garbled") is None
     body = fastapi_testclient.TestClient(server.app).get("/v1/health")
     assert body.status_code == 200 and body.json()["cloned_voices"] == ["steady"]
+
+
+def test_transcription_waits_for_mlx_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    import agent_voice.server as server
+
+    on_loop: list[str] = []
+
+    def running_loop(where: str) -> None:
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(where)
+        except RuntimeError:
+            pass
+
+    def fake_get_stt_model() -> object:
+        running_loop("model load")
+        return object()
+
+    def fake_lines(model: object, path: str, kwargs: dict[str, Any]) -> list[str]:
+        return ["hello"]
+
+    real_on_mlx = server._on_mlx_thread
+
+    def watched_on_mlx(fn: Any, *args: Any, **kwargs: Any) -> Any:
+        running_loop(getattr(fn, "__name__", "job"))
+        return real_on_mlx(fn, *args, **kwargs)
+
+    monkeypatch.setattr(server, "get_stt_model", fake_get_stt_model)
+    monkeypatch.setattr(server, "_generate_transcription_lines", fake_lines)
+    monkeypatch.setattr(server, "_filter_generation_kwargs", lambda model, kwargs: kwargs)
+    monkeypatch.setattr(server, "_on_mlx_thread", watched_on_mlx)
+    r = fastapi_testclient.TestClient(server.app).post(
+        "/v1/audio/transcriptions",
+        data={"model": server.STT_MODEL_ID},
+        files={"file": ("sample.wav", b"RIFFfakeWAVEfmt ", "audio/wav")},
+    )
+    assert r.status_code == 200, r.text
+    assert on_loop == []
