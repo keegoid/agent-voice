@@ -716,3 +716,24 @@ def test_sync_installed_reruns_setup_for_a_setup_made_install(tmp_path: Path) ->
     args = (state / "setup-args.txt").read_text(encoding="utf-8").split()
     assert args == ["--service-mode", "session", "--no-play", "--voice", "fig_warm_deadpan"]
     assert not (state / "install-args.txt").exists()
+
+
+def test_sync_installed_refuses_bare_install_over_setup_made_install_without_setup(tmp_path: Path) -> None:
+    helper = require_executable("sync-installed")
+    source = _make_git_source_with_installer(tmp_path)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "install-manifest.json").write_text(
+        json.dumps({"installer": "agent-voice-setup", "default_voice": "fig_warm_deadpan"}), encoding="utf-8"
+    )
+
+    result = subprocess.run(
+        [str(helper), "--source-dir", str(source), "--state-dir", str(state), "--no-verify"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    assert result.returncode == 1
+    assert "refusing to reset it with the bare installer" in result.stderr
+    assert not (state / "install-args.txt").exists()

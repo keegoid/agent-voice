@@ -167,8 +167,13 @@ fi
 # LifeOS voice bridge; the bare installer would reset all three. Re-run setup
 # with the installed choices instead, so the sync is the same as a fresh setup.
 installed_manifest="$STATE_DIR/install-manifest.json"
-if [[ -f "$installed_manifest" && -x "$SOURCE_DIR/setup/setup.sh" ]] && command -v jq >/dev/null 2>&1 \
-  && [[ "$(jq -r '.installer // empty' "$installed_manifest" 2>/dev/null)" == "agent-voice-setup" ]]; then
+if [[ -f "$installed_manifest" ]] && grep -Eq '"installer"[[:space:]]*:[[:space:]]*"agent-voice-setup"' "$installed_manifest"; then
+  # Fail closed: falling back to the bare installer would reset the voice and drop the bridge.
+  [[ -x "$SOURCE_DIR/setup/setup.sh" ]] ||
+    die "this install was made by setup/setup.sh, but $SOURCE_DIR/setup/setup.sh is missing; refusing to reset it with the bare installer"
+  command -v jq >/dev/null 2>&1 || die "jq is required to read the setup-made install manifest $installed_manifest"
+  [[ "$VERIFY" -eq 1 ]] ||
+    say "Note: setup/setup.sh always verifies the model and synthesizes a test clip; --no-verify does not skip that"
   setup_voice="$(jq -r '.default_voice // empty' "$installed_manifest")"
   setup_mode="$(jq -r '.service_mode // "launchd"' "$installed_manifest")"
   setup_args=(--service-mode "$setup_mode" --no-play)
