@@ -23,7 +23,7 @@ agent-pr-flow after-merge --actor fig --pr <number> --delete-local
 ```
 
 Actors are `codex`, `fig`, `cc`, `trd`, `sub`, and `opn`. PAI inherits a
-Fig adapter from `~/keegoid/repos/fig/adapters/`, so PAI-authored work uses
+Fig adapter from `~/repos/fig/adapters/`, so PAI-authored work uses
 `--actor fig`. `cc` is reviewer-only on codex-authored PRs.
 TRD/SUB/OPN are the Paperclip company CEO identities when those agents
 produce code or PRs.
