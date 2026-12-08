@@ -45,7 +45,8 @@ export function createShim(opts: { speak: Speaker; log?: (line: string) => void;
   // agent-voice-summary runs afplay in its own session, so ending our process
   // group leaves the audio playing; stop also ends that afplay. Only afplay
   // playing a WAV under the shim's own TMPDIR is stopped, never other agents' audio.
-  const silence = opts.silence ?? (() => { try { spawn("pkill", ["-f", summaryAfplayPattern(SHIM_TMPDIR)], { stdio: "ignore" }) } catch {} })
+  const stopPattern = summaryAfplayPattern(SHIM_TMPDIR)
+  const silence = opts.silence ?? (() => { try { spawn("pkill", ["-f", stopPattern], { stdio: "ignore" }) } catch {} })
   const queue: string[] = []
   let current: ChildProcess | null = null
   let draining = false

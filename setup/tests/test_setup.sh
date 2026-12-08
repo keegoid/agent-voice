@@ -15,31 +15,9 @@ grep -Fq -- '--voice NAME' <<<"$help_output"
 ! grep -Eq 'AGENT_VOICE_COMMIT="[0-9a-f]{40}"|AGENT_VOICE_TREE_SHA256|git clone' "$SETUP"
 # Cloning lost a blind listen and is gone: no flag offers it and nothing in setup records or downloads it.
 ! grep -Eqi -- '--clone|--voice-reference|clone_model|Base-bf16|freeze_selected_voice' "$SETUP"
-# The agent-voice server has the one-MLX-thread fix and no cloned voices; its installer takes --no-service natively.
-grep -Fq "def _on_mlx_thread(" "$AGENT_VOICE_ROOT/agent_voice/server.py"
-! grep -Fq "clone_voice" "$AGENT_VOICE_ROOT/agent_voice/server.py"
-grep -Fq "_on_mlx_thread, _generate_transcription_lines" "$AGENT_VOICE_ROOT/agent_voice/server.py"
+# setup relies on these installer flags; the catalog and MLX-thread behavior are tested by pytest.
 grep -Fq -- '--no-service)' "$AGENT_VOICE_ROOT/install.sh"
-grep -Fq '"cool_street_deadpan": _COOL_STREET_DEADPAN' \
-  "$AGENT_VOICE_ROOT/agent_voice/voices.py"
-grep -Fq '"fig_warm_deadpan": _FIG_WARM_DEADPAN' \
-  "$AGENT_VOICE_ROOT/agent_voice/voices.py"
-grep -Fq '"chesapeake_balanced": _CHESAPEAKE_BALANCED' \
-  "$AGENT_VOICE_ROOT/agent_voice/voices.py"
-grep -Fq '"chesapeake_balanced_female": _CHESAPEAKE_BALANCED_FEMALE' \
-  "$AGENT_VOICE_ROOT/agent_voice/voices.py"
-CHESAPEAKE_DESIGN="A warm adult male British baritone, friendly and steady, not too formal, like someone who's right there with you. Clear, reassuring, but never stiff." \
-CHESAPEAKE_FEMALE_DESIGN="A warm adult female British contralto, friendly and steady, not too formal, like someone who's right there with you. Clear, reassuring, but never stiff. Maintain one consistent speaker identity for the entire output: same timbre, pitch center, age, accent, microphone distance, and vocal texture from sentence to sentence. Emotional swings should change only cadence, pause length, intensity, and emphasis. Do not morph into a different voice, character, register, accent, or age between sentences." \
-PYTHONDONTWRITEBYTECODE=1 \
-PYTHONPATH="$AGENT_VOICE_ROOT" python3 -c '
-import os
-
-from agent_voice.voices import VOICE_DESIGNS
-
-assert VOICE_DESIGNS["chesapeake_balanced"] == os.environ["CHESAPEAKE_DESIGN"]
-assert VOICE_DESIGNS["chesapeake_balanced_female"] == os.environ["CHESAPEAKE_FEMALE_DESIGN"]
-'
-[[ "$(grep -Ec '^    "[a-z_]+": _[A-Z_]+,$' "$AGENT_VOICE_ROOT/agent_voice/voices.py")" -eq 4 ]]
+grep -Fq -- '--no-start)' "$AGENT_VOICE_ROOT/install.sh"
 
 SETUP_PATH="$SETUP" bash <<'TEST'
 set -euo pipefail
@@ -109,28 +87,6 @@ TEMP_ROOT="$(mktemp -d "$TMPDIR/functions.XXXXXX")"
 trap 'rm -rf -- "$TEMP_ROOT"' EXIT
 SERVICE_MODE="session"
 SELECTED_VOICE="chesapeake_balanced"
-
-cli_fixture="$TEMP_ROOT/agent-voice"
-cat >"$cli_fixture" <<'CLI_FIXTURE'
-#!/usr/bin/env bash
-Commands:
-  status
-  configure external
-  restore
-  configure)
-    external-command
-    ;;
-  restore)
-    restore-command
-    ;;
-CLI_FIXTURE
-chmod 755 "$cli_fixture"
-strip_agent_voice_configure_command "$cli_fixture"
-grep -Fq '  status' "$cli_fixture"
-grep -Fq '  restore)' "$cli_fixture"
-! grep -Fq 'configure' "$cli_fixture"
-! grep -Fq 'external-command' "$cli_fixture"
-[[ "$(/usr/bin/stat -f '%Lp' "$cli_fixture")" == "755" ]]
 
 write_claude_instructions
 configure_claude_permission
@@ -221,19 +177,6 @@ jq -e '.custom == true and .permissions.allow == ["Read"] and .hooks.SessionStar
 
 mkdir -p "$STATE_DIR/app/.venv/bin" "$STATE_DIR/bin"
 mkdir -p "$STATE_DIR/app/agent_voice"
-cat >"$STATE_DIR/app/.venv/bin/python" <<'FAKE_VERIFY_PYTHON'
-#!/usr/bin/env bash
-set -euo pipefail
-[[ -d agent_voice ]]
-[[ "$1" == "-" ]]
-[[ "$2" == "chesapeake_balanced_female" ]]
-payload="$(cat)"
-grep -Fq 'from agent_voice.server import RequestPayload, _notify_default_voice' <<<"$payload"
-grep -Fq 'assert _notify_default_voice() == selected' <<<"$payload"
-FAKE_VERIFY_PYTHON
-chmod 755 "$STATE_DIR/app/.venv/bin/python"
-SELECTED_VOICE="chesapeake_balanced_female"
-verify_installed_voice_default
 
 mkdir -p "$LOCAL_BIN"
 printf '%s\n' '#!/usr/bin/env bash' 'exec backing-helper "$@"' >"$AGENT_VOICE_SUMMARY"
@@ -243,7 +186,6 @@ printf '%s\n' '#!/usr/bin/env bash' 'voice="${AGENT_VOICE_VOICE:-chesapeake_bala
 printf '%s\n' '#!/usr/bin/env bash' 'voice="${AGENT_VOICE_VOICE:-chesapeake_balanced_female}"' \
   >"$AGENT_SPEAK_BIN"
 chmod 755 "$AGENT_VOICE_SUMMARY" "$AGENT_SPEAK" "$AGENT_VOICE_SUMMARY_BIN" "$AGENT_SPEAK_BIN"
-verify_installed_helper_defaults >/dev/null
 
 cp "$SESSION_HELPER_SOURCE" "$AGENT_VOICE_SESSION_BIN"
 chmod 755 "$AGENT_VOICE_SESSION_BIN"
@@ -405,7 +347,6 @@ grep -Fq "LifeOS voice bridge skipped" <<<"$(configure_lifeos)"
 cmp -s "$CLAUDE_SETTINGS" "$REVIEW_ROOT/before.json"
 TEST
 rm -rf "$review_root"
-! grep -Fq 'agent-voice-setup-dry-run' "$SETUP"
 grep -Fq 'archive --format=tar "$AGENT_VOICE_COMMIT"' "$SETUP"
 
 printf 'setup tests passed\n'

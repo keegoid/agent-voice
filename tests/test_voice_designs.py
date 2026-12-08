@@ -32,3 +32,25 @@ def test_retired_voice_names_resolve_to_public_voices() -> None:
         assert resolve_voice(retired) == replacement
     assert resolve_voice("fig_warm_deadpan") == "fig_warm_deadpan"
     assert resolve_voice("not_a_voice") == "not_a_voice"
+
+
+def test_server_default_voice_comes_from_env_then_state_file(tmp_path, monkeypatch) -> None:
+    from agent_voice import server
+
+    monkeypatch.setenv("AGENT_VOICE_HOME", str(tmp_path))
+    monkeypatch.delenv("AGENT_VOICE_DEFAULT_VOICE", raising=False)
+    monkeypatch.delenv("AGENT_VOICE_NOTIFY_DEFAULT_VOICE", raising=False)
+    assert server._default_voice() == "chesapeake_balanced"
+
+    (tmp_path / "default-voice").write_text("fig_warm_deadpan\n", encoding="utf-8")
+    assert server._default_voice() == "fig_warm_deadpan"
+    assert server._notify_default_voice() == "fig_warm_deadpan"
+
+    (tmp_path / "default-voice").write_text("cyberpunk_cool\n", encoding="utf-8")
+    assert server._default_voice() == "cool_street_deadpan"
+
+    monkeypatch.setenv("AGENT_VOICE_DEFAULT_VOICE", "chesapeake_balanced_female")
+    assert server._default_voice() == "chesapeake_balanced_female"
+
+    monkeypatch.setenv("AGENT_VOICE_DEFAULT_VOICE", "not_a_voice")
+    assert server._default_voice() == "chesapeake_balanced"

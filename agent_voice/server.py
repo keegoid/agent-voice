@@ -34,7 +34,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import mute_state
-from .voices import RETIRED_VOICE_ALIASES, VOICE_DESIGNS, resolve_voice
+from .voices import VOICE_DESIGNS, resolve_voice
 
 TTS_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 STT_MODEL_ID = "mlx-community/whisper-large-v3-mlx"
@@ -224,7 +224,7 @@ def _suppress_known_loader_noise():
 class RequestPayload(BaseModel):
     model: str = "qwen3-tts"
     input: str = Field(min_length=1)
-    voice: str = "chesapeake_balanced"
+    voice: str | None = None  # None means the installed default (_default_voice)
     response_format: str = "wav"
     language: str = "English"
     instruct: str | None = Field(default=None, max_length=4000)
@@ -1030,9 +1030,25 @@ def _env_flag(name: str, default: bool) -> bool:
     return raw.strip().lower() not in {"0", "false", "no", "off"}
 
 
+FALLBACK_VOICE = "chesapeake_balanced"
+
+
+def _default_voice() -> str:
+    """The installed default: AGENT_VOICE_DEFAULT_VOICE, else $AGENT_VOICE_HOME/default-voice
+    (written by install.sh --default-voice), else chesapeake_balanced. Retired names resolve."""
+    configured = os.getenv("AGENT_VOICE_DEFAULT_VOICE", "").strip()
+    if not configured:
+        try:
+            configured = (_notify_state_dir() / "default-voice").read_text(encoding="utf-8").strip()
+        except OSError:
+            configured = ""
+    configured = resolve_voice(configured)
+    return configured if configured in VOICE_DESIGNS else FALLBACK_VOICE
+
+
 def _notify_default_voice() -> str:
-    configured = os.getenv("AGENT_VOICE_NOTIFY_DEFAULT_VOICE") or "chesapeake_balanced"
-    return configured if configured in VOICE_DESIGNS else "chesapeake_balanced"
+    configured = resolve_voice(os.getenv("AGENT_VOICE_NOTIFY_DEFAULT_VOICE", "").strip())
+    return configured if configured in VOICE_DESIGNS else _default_voice()
 
 
 def _notify_state_dir() -> Path:
@@ -1292,7 +1308,7 @@ def _generate_and_play_notification_audio(
 ) -> None:
     speech_text = _apply_pronunciations(text)
     custom_instruct = instruct.strip() if instruct else ""
-    voice_design = custom_instruct or VOICE_DESIGNS.get(resolve_voice(voice)) or ""
+    voice_design = custom_instruct or VOICE_DESIGNS.get(voice) or ""
     if not voice_design:
         raise RuntimeError(f"Unknown voice '{voice}'")
 
@@ -1530,7 +1546,7 @@ def health() -> dict[str, object]:
         "stt_model_id": STT_MODEL_ID,
         "stt_processor_id": STT_PROCESSOR_ID,
         "voices": list(VOICE_DESIGNS.keys()),
-        "voice_aliases": dict(RETIRED_VOICE_ALIASES),
+        "default_voice": _default_voice(),
     }
 
 
@@ -1578,7 +1594,11 @@ def audio_speech(request: RequestPayload) -> Response:
         )
 
     custom_instruct = request.instruct.strip() if request.instruct else ""
-    request.voice = resolve_voice(request.voice)
+    # Omitted means the installed default; an explicit name (even "") must be a known voice.
+    if request.voice is None and "voice" not in request.model_fields_set:
+        request.voice = _default_voice()
+    else:
+        request.voice = resolve_voice(request.voice or "")
     voice_design = custom_instruct or VOICE_DESIGNS.get(request.voice) or ""
     if not voice_design:
         raise HTTPException(

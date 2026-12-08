@@ -40,16 +40,12 @@ script instead of manually copying into `~/.agent-voice`:
 scripts/sync-installed --from main --test
 ```
 
-When the install was made by `setup/setup.sh` (the manifest says
-`installer: agent-voice-setup`), the sync script re-runs setup with the
-installed voice and service mode, so the default voice and the LifeOS voice
-bridge survive; setup verifies the model and synthesizes a real test clip
-(`--no-verify` is refused on that path).
-Otherwise it runs the bare installer from the checked-out source, skips
+The sync script runs the installer from the checked-out source, skips
 interactive Codex config edits, writes `~/.agent-voice/install-manifest.json`,
 and verifies `/v1/health` unless `--no-verify` is explicitly passed.
-Never run `./install.sh` directly over a setup-made install: it resets the
-default voice to `chesapeake_balanced`.
+The installer keeps the installed default voice (`~/.agent-voice/default-voice`)
+and service choice (`~/.agent-voice/no-service`), so a sync after
+`setup/setup.sh` changes neither.
 
 ## Adapter Sync
 

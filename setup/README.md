@@ -129,7 +129,7 @@ defaults. For automation:
 
 ```bash
 ./setup/setup.sh --name Fig --startup-phrase "Alone, code. Synced, the Figment!"
-AGENT_VOICE_SETUP_NAME=Claudette ./setup.sh
+AGENT_VOICE_SETUP_NAME=Claudette ./setup/setup.sh
 ```
 
 With those options Claude says "Fig here." before each cue, and a
@@ -141,7 +141,7 @@ offline. Re-run setup to change either; the managed block in
 rewritten in place, and an empty phrase removes the hook. To override the whole prefix instead of just the name:
 
 ```bash
-AGENT_VOICE_CLAUDE_SPEAKER="My agent here." ./setup.sh
+AGENT_VOICE_CLAUDE_SPEAKER="My agent here." ./setup/setup.sh
 ```
 
 ## LifeOS
@@ -219,12 +219,12 @@ bun audition/audition.ts --server http://127.0.0.1:8880 --write-baseline
 with its four-voice `chesapeake_balanced`/`chesapeake_balanced_female`/
 `cool_street_deadpan`/`fig_warm_deadpan` catalog, and delegates runtime setup to
 agent-voice's own `install.sh`. Uncommitted edits are not installed. The
-installed server is configured as follows:
-
-The temporary source is assembled from a work-approved runtime allowlist. It
-contains only the local server modules, lifecycle and speech helpers, locked
-dependencies, voice catalog, and pronunciation configuration needed on the
-managed Mac; unrelated integration and development files are not installed.
+installer copies only the runtime files (server modules, lifecycle and speech
+helpers, locked dependencies, voice catalog, pronunciation configuration), and
+setup passes `--without-hermes`, so the Hermes integration stays off this Mac.
+The installer remembers that choice, the default voice and the service mode, so
+a later `scripts/sync-installed` keeps all three.
+The installed server is configured as follows:
 
 1. Application files and an isolated Python environment are installed under
    `~/.agent-voice/app`. MLX-Audio and the rest of the locked Python runtime are
@@ -272,10 +272,7 @@ Rerunning setup with a different service mode stops the managed session
 supervisor, unloads a prior voice LaunchAgent when accessible, and removes only
 the setup-managed Claude hook. Unrelated Claude hooks are preserved.
 
-The setup pins:
-
-- Qwen model revision `7d3824abff87e49756bb0f83fb5411de75d160c4`.
-
+The setup pins Qwen model revision `7d3824abff87e49756bb0f83fb5411de75d160c4`.
 The Hugging Face cache is content-addressed. Setup recalculates every snapshot
 blob's Git or SHA-256 digest before the model is loaded.
 

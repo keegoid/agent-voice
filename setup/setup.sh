@@ -3,11 +3,9 @@
 
 set -Eeuo pipefail
 
-readonly AGENT_VOICE_REPO_URL="https://github.com/keegoid/agent-voice.git"
 readonly QWEN_MODEL_ID="mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 readonly QWEN_MODEL_REVISION="7d3824abff87e49756bb0f83fb5411de75d160c4"
 readonly VOICE_SERVER_URL="http://127.0.0.1:8880"
-readonly DEFAULT_VOICE="chesapeake_balanced"
 readonly SETUP_DEFAULT_VOICE="fig_warm_deadpan"
 readonly CLAUDE_BLOCK_BEGIN="<!-- agent-voice-setup:claude-begin -->"
 readonly CLAUDE_BLOCK_END="<!-- agent-voice-setup:claude-end -->"
@@ -17,7 +15,10 @@ STATE_DIR="${AGENT_VOICE_HOME:-$HOME/.agent-voice}"
 # setup.sh lives in agent-voice's setup/ folder and installs the agent-voice checkout it sits in
 # (its committed HEAD), so there is no second copy, commit pin or tree checksum to keep in step.
 SOURCE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# Set once by check_agent_voice_source; the manifest and the archive reuse them.
 AGENT_VOICE_COMMIT=""
+AGENT_VOICE_BRANCH=""
+AGENT_VOICE_DIRTY=false
 SESSION_HELPER_SOURCE="$SCRIPT_DIR/scripts/agent-voice-session"
 BACKUP_ID="setup-$(date '+%Y%m%d%H%M%S')-$$"
 BACKUP_DIR="$STATE_DIR/backups/$BACKUP_ID"
@@ -69,7 +70,7 @@ LIFEOS_PATCHED_FILES=(
 
 usage() {
   cat <<'USAGE'
-Usage: ./setup.sh [options]
+Usage: ./setup/setup.sh [options]
 
 Options:
   --service-mode MODE  Server lifecycle: launchd (default), session, or foreground.
@@ -313,7 +314,10 @@ check_agent_voice_source() {
     die "setup.sh must run from inside an agent-voice checkout (no install.sh or agent_voice/ in $SOURCE_DIR)"
   AGENT_VOICE_COMMIT="$(git -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null)" ||
     die "agent-voice source is not a git checkout: $SOURCE_DIR"
+  # Same branch spelling as scripts/sync-installed, the other writer of this manifest.
+  AGENT_VOICE_BRANCH="$(git -C "$SOURCE_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || printf 'DETACHED')"
   if [[ -n "$(git -C "$SOURCE_DIR" status --porcelain 2>/dev/null)" ]]; then
+    AGENT_VOICE_DIRTY=true
     say "Uncommitted changes in $SOURCE_DIR are not installed; installing committed ${AGENT_VOICE_COMMIT:0:12}"
   fi
   say "Installing agent-voice ${AGENT_VOICE_COMMIT:0:12} from $SOURCE_DIR"
@@ -373,86 +377,39 @@ prepare_service_transition() {
   esac
 }
 
-strip_agent_voice_configure_command() {
-  local target="$1"
-  local rendered original_mode
-
-  original_mode="$(file_mode "$target")" || return 1
-  rendered="$(mktemp "$TEMP_ROOT/agent-voice-cli.XXXXXX")"
-  awk '
-    /^  configure / { next }
-    $0 == "  configure)" { skip = 1; next }
-    $0 == "  restore)" { skip = 0 }
-    !skip { print }
-  ' "$target" >"$rendered"
-  chmod "$original_mode" "$rendered" || return 1
-  mv "$rendered" "$target"
-}
-
 prepare_install_source() {
-  local patched_source="$TEMP_ROOT/agent-voice-install"
+  local stage="$TEMP_ROOT/agent-voice-install"
   local source_archive="$TEMP_ROOT/agent-voice-source.tar"
-  local relative rendered original_mode
-
-  git -C "$SOURCE_DIR" archive --format=tar "$AGENT_VOICE_COMMIT" -o "$source_archive" \
-    install.sh \
-    pyproject.toml \
-    uv.lock \
-    README.md \
-    agent_voice/__init__.py \
-    agent_voice/mute_state.py \
-    agent_voice/server.py \
-    agent_voice/voices.py \
-    config/pronunciations.json \
-    scripts/agent-voice \
-    scripts/agent-speak \
-    scripts/agent-voice-summary
-  mkdir -p "$patched_source"
-  tar -xf "$source_archive" -C "$patched_source"
+  # install.sh copies only the runtime files; the Hermes integration is left out by --without-hermes.
+  git -C "$SOURCE_DIR" archive --format=tar "$AGENT_VOICE_COMMIT" -o "$source_archive"
+  mkdir -p "$stage"
+  tar -xf "$source_archive" -C "$stage"
   # agent-voice runs all MLX work on one thread (PR #25, kept by #26); never install a server without it.
-  grep -Fq "def _on_mlx_thread(" "$patched_source/agent_voice/server.py" ||
+  grep -Fq "def _on_mlx_thread(" "$stage/agent_voice/server.py" ||
     die "this agent-voice server lacks the one-MLX-thread fix"
-  strip_agent_voice_configure_command "$patched_source/scripts/agent-voice"
-  for relative in \
-    agent_voice/server.py \
-    scripts/agent-speak \
-    scripts/agent-voice-summary
-  do
-    original_mode="$(file_mode "$patched_source/$relative")" || return 1
-    rendered="$(mktemp "$TEMP_ROOT/voice-default.XXXXXX")"
-    sed "s/$DEFAULT_VOICE/$SELECTED_VOICE/g" \
-      "$patched_source/$relative" >"$rendered"
-    grep -Fq "$SELECTED_VOICE" "$rendered" ||
-      die "could not set selected voice in $relative"
-    chmod "$original_mode" "$rendered" || return 1
-    mv "$rendered" "$patched_source/$relative"
-  done
-  printf '%s\n' "$patched_source"
+  printf '%s\n' "$stage"
 }
 
 install_agent_voice() {
-  local install_source="$SOURCE_DIR"
+  local stage
+  # launchd: write the LaunchAgent but leave it stopped until download_qwen_model
+  # has verified the snapshot; start_selected_service starts it.
+  local flags=(--no-codex-config --default-voice "$SELECTED_VOICE" --without-hermes)
+  if [[ "$SERVICE_MODE" == "launchd" ]]; then
+    flags+=(--service --no-start)
+  else
+    flags+=(--no-service)
+  fi
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    if [[ "$SERVICE_MODE" == "launchd" ]]; then
-      would agent-voice-install --source-dir "$SOURCE_DIR@HEAD" --no-codex-config
-    else
-      would agent-voice-install --source-dir "$SOURCE_DIR@HEAD" --no-codex-config --no-service
-    fi
+    would agent-voice-install --source-dir "$SOURCE_DIR@HEAD" "${flags[@]}"
     return 0
   fi
 
-  install_source="$(prepare_install_source)"
+  stage="$(prepare_install_source)"
   # mlx only ships wheels for cp312-cp314; keep uv off newer system Pythons.
   export UV_PYTHON="${UV_PYTHON:-3.13}"
-  if [[ "$SERVICE_MODE" == "launchd" ]]; then
-    "$install_source/install.sh" --source-dir "$install_source" --no-codex-config
-    # Keep the server down until download_qwen_model has verified the snapshot;
-    # start_selected_service brings it back.
-    launchctl bootout "gui/$(id -u)/$LAUNCHD_LABEL" >/dev/null 2>&1 || true
-  else
-    "$install_source/install.sh" --source-dir "$install_source" --no-codex-config --no-service
-  fi
+  "$stage/install.sh" --source-dir "$stage" "${flags[@]}"
   write_install_manifest
 }
 
@@ -461,20 +418,19 @@ install_agent_voice() {
 # drift; repo is this agent-voice checkout and commit is the HEAD that was
 # installed, so new commits not yet installed show up as drift.
 write_install_manifest() {
-  local manifest="$STATE_DIR/install-manifest.json" temp branch dirty=false
-  branch="$(git -C "$SOURCE_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
-  [[ -z "$(git -C "$SOURCE_DIR" status --porcelain 2>/dev/null)" ]] || dirty=true
+  local manifest="$STATE_DIR/install-manifest.json" temp remote
   if [[ "$DRY_RUN" -eq 1 ]]; then
     would write "$manifest" "commit=$AGENT_VOICE_COMMIT"
     return 0
   fi
   temp="$(mktemp "$TEMP_ROOT/install-manifest.XXXXXX")"
+  remote="$(git -C "$SOURCE_DIR" remote get-url origin 2>/dev/null || true)"
   jq -n \
     --arg repo "$SOURCE_DIR" \
     --arg commit "$AGENT_VOICE_COMMIT" \
-    --arg url "$AGENT_VOICE_REPO_URL" \
-    --arg branch "$branch" \
-    --argjson dirty "$dirty" \
+    --arg url "$remote" \
+    --arg branch "$AGENT_VOICE_BRANCH" \
+    --argjson dirty "$AGENT_VOICE_DIRTY" \
     --arg voice "$SELECTED_VOICE" \
     --arg mode "$SERVICE_MODE" \
     --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -1076,39 +1032,7 @@ wait_for_json_endpoint() {
   return 1
 }
 
-verify_installed_voice_default() {
-  local app_dir="$STATE_DIR/app"
-  local python="$app_dir/.venv/bin/python"
 
-  [[ -d "$app_dir/agent_voice" ]] ||
-    die "installed agent-voice package was not found at $app_dir/agent_voice"
-  [[ -x "$python" ]] || die "installed agent-voice Python was not found at $python"
-
-  (
-    cd "$app_dir"
-    "$python" - "$SELECTED_VOICE" <<'PY'
-import sys
-
-from agent_voice.server import RequestPayload, _notify_default_voice
-
-selected = sys.argv[1]
-assert RequestPayload(input="voice default check").voice == selected
-assert _notify_default_voice() == selected
-print(f"Verified installed default voice: {selected}")
-PY
-  )
-}
-
-verify_installed_helper_defaults() {
-  local helper
-
-  for helper in "$AGENT_VOICE_SUMMARY_BIN" "$AGENT_SPEAK_BIN"; do
-    [[ -x "$helper" ]] || die "installed voice helper was not found at $helper"
-    grep -Fq "AGENT_VOICE_VOICE:-$SELECTED_VOICE" "$helper" ||
-      die "$(basename "$helper") does not default to $SELECTED_VOICE"
-  done
-  say "Verified installed helper defaults: $SELECTED_VOICE"
-}
 
 run_voice_test() {
   local wav play_args=() health
@@ -1124,13 +1048,11 @@ run_voice_test() {
   wait_for_json_endpoint "$VOICE_SERVER_URL/v1/health" 30 ||
     die "agent-voice did not become reachable at $VOICE_SERVER_URL"
   health="$(curl -fsS --max-time 3 "$VOICE_SERVER_URL/v1/health")"
-  jq -e --arg model "$QWEN_MODEL_ID" \
-    '.status == "ok" and .muted == false and .tts_model_id == $model and (.voices | sort == ["chesapeake_balanced", "chesapeake_balanced_female", "cool_street_deadpan", "fig_warm_deadpan"])' \
+  jq -e --arg model "$QWEN_MODEL_ID" --arg voice "$SELECTED_VOICE" \
+    '.status == "ok" and .muted == false and .tts_model_id == $model and (.voices | sort == ["chesapeake_balanced", "chesapeake_balanced_female", "cool_street_deadpan", "fig_warm_deadpan"]) and .default_voice == $voice' \
     <<<"$health" >/dev/null || die \
-    "agent-voice health is unexpected or muted: $health"
-
-  verify_installed_voice_default
-  verify_installed_helper_defaults
+    "agent-voice health is unexpected, muted, or not defaulting to $SELECTED_VOICE: $health"
+  say "Verified installed default voice: $SELECTED_VOICE"
 
   wav="$TEMP_ROOT/agent-voice-setup-test.wav"
   if [[ "$PLAY_TEST" -ne 1 ]]; then

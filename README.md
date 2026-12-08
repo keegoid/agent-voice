@@ -277,7 +277,7 @@ compatibility but are not forwarded to the current MLX Whisper runtime.
 
 Public voices:
 
-- `chesapeake_balanced` (default)
+- `chesapeake_balanced` (default unless `install.sh --default-voice NAME` set another)
 - `chesapeake_balanced_female`
 - `cool_street_deadpan`
 - `fig_warm_deadpan`
@@ -360,11 +360,10 @@ runtime from the checked-out source with:
 scripts/sync-installed --from main --test
 ```
 
-The sync command refuses dirty source trees by default. For an install made
-by `setup/setup.sh` it re-runs setup with the installed voice and service mode
-(keeping the default voice and any LifeOS voice bridge); otherwise it runs the
-installer non-interactively, writes `~/.agent-voice/install-manifest.json`,
-restarts via the installer, and verifies `/v1/health`.
+The sync command refuses dirty source trees by default, runs the installer
+non-interactively, writes `~/.agent-voice/install-manifest.json`, restarts via
+the installer, and verifies `/v1/health`. The installer keeps the installed
+default voice and service choice, so syncing never resets them.
 
 For real local speech generation, install the MLX extra:
 

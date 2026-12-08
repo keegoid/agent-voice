@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import pytest
 import os
 import subprocess
 import textwrap
@@ -356,29 +355,6 @@ def test_agent_voice_summary_calls_mock_server_and_writes_output(tmp_path: Path)
     assert request.get("model", "qwen3-tts") == "qwen3-tts"
 
 
-def test_agent_voice_summary_defaults_to_chesapeake_balanced(tmp_path: Path) -> None:
-    helper = require_executable("agent-voice-summary")
-    output = tmp_path / "summary.wav"
-
-    with MockSpeechServer() as server:
-        result = run_with_home(
-            [
-                str(helper),
-                "--server",
-                server.url,
-                "--output",
-                str(output),
-                "--no-play",
-                "hello from tests",
-            ],
-            tmp_path,
-        )
-
-    assert result.returncode == 0, result.stderr
-    assert len(server.requests) == 1
-    assert server.requests[0].body["voice"] == "chesapeake_balanced"
-
-
 def test_agent_voice_summary_sends_max_tokens_when_requested(tmp_path: Path) -> None:
     helper = require_executable("agent-voice-summary")
 
@@ -464,7 +440,45 @@ def test_agent_voice_summary_rejects_voice_not_advertised_by_server(tmp_path: Pa
         )
 
     assert result.returncode != 0
+    assert "Unknown voice 'cool_street_deadpan'" in result.stderr
+    assert "chesapeake_balanced_female" in result.stderr
+
+
+def test_agent_voice_summary_keeps_existing_output_when_the_server_rejects(tmp_path: Path) -> None:
+    helper = require_executable("agent-voice-summary")
+    output = tmp_path / "keep.wav"
+    output.write_bytes(b"previous audio")
+
+    with MockSpeechServer(voices=["chesapeake_balanced_female"]) as server:
+        result = run_with_home(
+            [str(helper), "--server", server.url, "--voice", "nope", "--output", str(output), "--no-play", "hi"], tmp_path
+        )
+
+    assert result.returncode != 0
+    assert output.read_bytes() == b"previous audio"
+
+
+def test_agent_voice_summary_refuses_a_directory_as_output(tmp_path: Path) -> None:
+    helper = require_executable("agent-voice-summary")
+
+    with MockSpeechServer() as server:
+        result = run_with_home(
+            [str(helper), "--server", server.url, "--output", str(tmp_path), "--no-play", "hi"], tmp_path
+        )
+
+    assert result.returncode == 2
+    assert "not a directory" in result.stderr
     assert server.requests == []
+
+
+def test_agent_voice_summary_omits_voice_so_the_server_default_applies(tmp_path: Path) -> None:
+    helper = require_executable("agent-voice-summary")
+
+    with MockSpeechServer() as server:
+        result = run_with_home([str(helper), "--server", server.url, "--no-play", "hello"], tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert "voice" not in server.requests[0].body
 
 
 def test_agent_voice_summary_allows_custom_instruct_without_listed_voice(tmp_path: Path) -> None:
@@ -686,102 +700,3 @@ def test_sync_installed_refuses_dirty_source_without_override(tmp_path: Path) ->
 
     assert result.returncode == 1
     assert "source tree is dirty" in result.stderr
-
-
-def test_sync_installed_reruns_setup_for_a_setup_made_install(tmp_path: Path) -> None:
-    helper = require_executable("sync-installed")
-    source = _make_git_source_with_installer(tmp_path)
-    setup_dir = source / "setup"
-    setup_dir.mkdir()
-    (setup_dir / "setup.sh").write_text(
-        "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >\"$AGENT_VOICE_HOME/setup-args.txt\"\n", encoding="utf-8"
-    )
-    (setup_dir / "setup.sh").chmod(0o755)
-    subprocess.run(["git", "add", "-A"], cwd=source, check=True)
-    subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-qm", "setup"], cwd=source, check=True)
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "install-manifest.json").write_text(
-        json.dumps({"installer": "agent-voice-setup", "default_voice": "fig_warm_deadpan", "service_mode": "session"}),
-        encoding="utf-8",
-    )
-
-    result = subprocess.run(
-        [str(helper), "--source-dir", str(source), "--state-dir", str(state)],
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-
-    assert result.returncode == 0, result.stderr
-    args = (state / "setup-args.txt").read_text(encoding="utf-8").split()
-    assert args == ["--service-mode", "session", "--no-play", "--voice", "fig_warm_deadpan"]
-    assert not (state / "install-args.txt").exists()
-
-
-def test_sync_installed_refuses_bare_install_over_setup_made_install_without_setup(tmp_path: Path) -> None:
-    helper = require_executable("sync-installed")
-    source = _make_git_source_with_installer(tmp_path)
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "install-manifest.json").write_text(
-        json.dumps({"installer": "agent-voice-setup", "default_voice": "fig_warm_deadpan"}), encoding="utf-8"
-    )
-
-    result = subprocess.run(
-        [str(helper), "--source-dir", str(source), "--state-dir", str(state), "--no-verify"],
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-
-    assert result.returncode == 1
-    assert "refusing to reset it with the bare installer" in result.stderr
-    assert not (state / "install-args.txt").exists()
-
-
-def test_sync_installed_refuses_no_verify_for_setup_made_install(tmp_path: Path) -> None:
-    helper = require_executable("sync-installed")
-    source = _make_git_source_with_installer(tmp_path)
-    (source / "setup").mkdir()
-    (source / "setup" / "setup.sh").write_text("#!/usr/bin/env bash\ntouch \"$AGENT_VOICE_HOME/ran\"\n", encoding="utf-8")
-    (source / "setup" / "setup.sh").chmod(0o755)
-    subprocess.run(["git", "add", "-A"], cwd=source, check=True)
-    subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-qm", "setup"], cwd=source, check=True)
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "install-manifest.json").write_text(
-        '{\n  "installer":\n    "agent-voice-setup",\n  "default_voice": "fig_warm_deadpan"\n}\n', encoding="utf-8"
-    )
-
-    result = subprocess.run(
-        [str(helper), "--source-dir", str(source), "--state-dir", str(state), "--no-verify"],
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-
-    assert result.returncode == 1
-    assert "--no-verify cannot apply here" in result.stderr
-    assert not (state / "ran").exists()
-    assert not (state / "install-args.txt").exists()
-
-
-@pytest.mark.parametrize("content", ['{"installer": "agent-voice-setup",', "", "[]", '{"installer": "other"}{"installer": "agent-voice-setup"}'])
-def test_sync_installed_refuses_an_unreadable_manifest(tmp_path: Path, content: str) -> None:
-    helper = require_executable("sync-installed")
-    source = _make_git_source_with_installer(tmp_path)
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "install-manifest.json").write_text(content, encoding="utf-8")
-
-    result = subprocess.run(
-        [str(helper), "--source-dir", str(source), "--state-dir", str(state)],
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-
-    assert result.returncode == 1
-    assert "cannot parse the install manifest" in result.stderr
-    assert not (state / "install-args.txt").exists()
