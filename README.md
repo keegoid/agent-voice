@@ -360,9 +360,11 @@ runtime from the checked-out source with:
 scripts/sync-installed --from main --test
 ```
 
-The sync command refuses dirty source trees by default, runs the installer
-non-interactively, writes `~/.agent-voice/install-manifest.json`, restarts via
-the installer, and verifies `/v1/health`.
+The sync command refuses dirty source trees by default. For an install made
+by `setup/setup.sh` it re-runs setup with the installed voice and service mode
+(keeping the default voice and any LifeOS voice bridge); otherwise it runs the
+installer non-interactively, writes `~/.agent-voice/install-manifest.json`,
+restarts via the installer, and verifies `/v1/health`.
 
 For real local speech generation, install the MLX extra:
 
