@@ -88,28 +88,6 @@ trap 'rm -rf -- "$TEMP_ROOT"' EXIT
 SERVICE_MODE="session"
 SELECTED_VOICE="chesapeake_balanced"
 
-cli_fixture="$TEMP_ROOT/agent-voice"
-cat >"$cli_fixture" <<'CLI_FIXTURE'
-#!/usr/bin/env bash
-Commands:
-  status
-  configure external
-  restore
-  configure)
-    external-command
-    ;;
-  restore)
-    restore-command
-    ;;
-CLI_FIXTURE
-chmod 755 "$cli_fixture"
-strip_agent_voice_configure_command "$cli_fixture"
-grep -Fq '  status' "$cli_fixture"
-grep -Fq '  restore)' "$cli_fixture"
-! grep -Fq 'configure' "$cli_fixture"
-! grep -Fq 'external-command' "$cli_fixture"
-[[ "$(/usr/bin/stat -f '%Lp' "$cli_fixture")" == "755" ]]
-
 write_claude_instructions
 configure_claude_permission
 configure_claude_session_hook

@@ -1594,7 +1594,8 @@ def audio_speech(request: RequestPayload) -> Response:
         )
 
     custom_instruct = request.instruct.strip() if request.instruct else ""
-    request.voice = resolve_voice(request.voice or _default_voice())
+    # Omitted means the installed default; an explicit name (even "") must be a known voice.
+    request.voice = _default_voice() if request.voice is None else resolve_voice(request.voice)
     voice_design = custom_instruct or VOICE_DESIGNS.get(request.voice) or ""
     if not voice_design:
         raise HTTPException(

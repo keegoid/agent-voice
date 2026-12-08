@@ -154,7 +154,10 @@ else
   cleanup=1
 fi
 
+response="$(mktemp "${TMPDIR:-/tmp}/agent-voice-response.XXXXXX")"
+
 finish() {
+  rm -f "${response:-}"
   if [[ "${cleanup:-0}" -eq 1 && -n "${wav:-}" ]]; then
     rm -f "$wav"
   fi
@@ -184,12 +187,14 @@ http_status="$(curl -sS --max-time "$speech_timeout" \
   -d "$payload" \
   -w '%{http_code}' \
   "$server_url/v1/audio/speech" \
-  -o "$wav")" || exit 1
+  -o "$response")" || exit 1
 if [[ "$http_status" != "200" ]]; then
   jq -r '(.detail.message // .detail // "speech request failed") + (if .detail.voices then ". Available: " + (.detail.voices | join(", ")) else "" end)' \
-    "$wav" >&2 2>/dev/null || echo "speech request failed with HTTP $http_status" >&2
+    "$response" >&2 2>/dev/null || echo "speech request failed with HTTP $http_status" >&2
   exit 1
 fi
+# Only a successful response replaces the output, so an error never clobbers an existing file.
+mv "$response" "$wav"
 
 wav_duration() {
   "$playback_python" - "$wav" <<'PY'

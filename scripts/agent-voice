@@ -304,6 +304,10 @@ case "$cmd" in
     case "$subcommand" in
       hermes)
         shift
+        [[ ! -d "$STATE_DIR/app/agent_voice" || -f "$STATE_DIR/app/agent_voice/hermes_config.py" ]] || {
+          echo "The Hermes integration is not installed here (install.sh --without-hermes); rerun install.sh --with-hermes to add it." >&2
+          exit 2
+        }
         run_python_module "agent_voice.hermes_config" "$@"
         ;;
       ""|-h|--help|help)

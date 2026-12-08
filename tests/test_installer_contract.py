@@ -574,3 +574,31 @@ def test_installer_migrates_choices_from_a_setup_manifest(tmp_path: Path) -> Non
     assert result.returncode == 0, result.stderr
     assert (state / "default-voice").read_text(encoding="utf-8").strip() == "fig_warm_deadpan"
     assert (state / "no-service").exists()
+
+
+def test_installer_omits_hermes_until_with_hermes_and_migrates_setup_installs(tmp_path: Path) -> None:
+    installer = require_installer()
+    app = _state(tmp_path) / "app" / "agent_voice"
+
+    run_with_home([str(installer), "--no-codex-config", "--without-hermes"], tmp_path, timeout=20)
+    rerun = run_with_home([str(installer), "--no-codex-config"], tmp_path, timeout=20)
+    assert rerun.returncode == 0, rerun.stderr
+    assert not (app / "hermes_config.py").exists()
+    assert (app / "server.py").exists()
+
+    restored = run_with_home([str(installer), "--no-codex-config", "--with-hermes"], tmp_path, timeout=20)
+    assert restored.returncode == 0, restored.stderr
+    assert (app / "hermes_config.py").exists()
+    assert not (_state(tmp_path) / "without-hermes").exists()
+
+
+def test_installer_treats_a_setup_manifest_as_without_hermes(tmp_path: Path) -> None:
+    state = _state(tmp_path)
+    state.mkdir(parents=True)
+    (state / "install-manifest.json").write_text(json.dumps({"installer": "agent-voice-setup"}), encoding="utf-8")
+
+    result = run_with_home([str(require_installer()), "--no-codex-config"], tmp_path, timeout=20)
+
+    assert result.returncode == 0, result.stderr
+    assert not (state / "app" / "agent_voice" / "hermes_config.py").exists()
+    assert (state / "without-hermes").exists()

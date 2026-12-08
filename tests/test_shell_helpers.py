@@ -444,6 +444,20 @@ def test_agent_voice_summary_rejects_voice_not_advertised_by_server(tmp_path: Pa
     assert "chesapeake_balanced_female" in result.stderr
 
 
+def test_agent_voice_summary_keeps_existing_output_when_the_server_rejects(tmp_path: Path) -> None:
+    helper = require_executable("agent-voice-summary")
+    output = tmp_path / "keep.wav"
+    output.write_bytes(b"previous audio")
+
+    with MockSpeechServer(voices=["chesapeake_balanced_female"]) as server:
+        result = run_with_home(
+            [str(helper), "--server", server.url, "--voice", "nope", "--output", str(output), "--no-play", "hi"], tmp_path
+        )
+
+    assert result.returncode != 0
+    assert output.read_bytes() == b"previous audio"
+
+
 def test_agent_voice_summary_omits_voice_so_the_server_default_applies(tmp_path: Path) -> None:
     helper = require_executable("agent-voice-summary")
 

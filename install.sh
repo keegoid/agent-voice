@@ -22,6 +22,7 @@ PRONUNCIATIONS_PATH="$STATE_DIR/pronunciations.json"
 # Installed choices live in state, so a plain re-run (scripts/sync-installed) keeps them.
 DEFAULT_VOICE_PATH="$STATE_DIR/default-voice"
 NO_SERVICE_MARKER="$STATE_DIR/no-service"
+WITHOUT_HERMES_MARKER="$STATE_DIR/without-hermes"
 LOCAL_BIN="$HOME/.local/bin"
 LABEL="com.keegoid.agent-voice"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -32,10 +33,11 @@ CODEX_CONFIG_MODE="${AGENT_VOICE_INSTALL_CODEX_CONFIG:-ask}"
 SERVICE_CHOICE=""
 START_SERVICE=1
 DEFAULT_VOICE_CHOICE=""
+HERMES_CHOICE=""
 
 usage() {
   cat <<'USAGE'
-Usage: install.sh [--dry-run] [--source-dir PATH] [--ref REF] [--archive-sha256 SHA256] [--codex-config|--no-codex-config] [--service|--no-service] [--no-start] [--default-voice NAME]
+Usage: install.sh [--dry-run] [--source-dir PATH] [--ref REF] [--archive-sha256 SHA256] [--codex-config|--no-codex-config] [--service|--no-service] [--no-start] [--default-voice NAME] [--with-hermes|--without-hermes]
 USAGE
 }
 
@@ -74,6 +76,11 @@ while [[ $# -gt 0 ]]; do
       SERVICE_CHOICE="$1"
       shift
       ;;
+    --with-hermes|--without-hermes)
+      # Remembered in state like --no-service; --without-hermes omits agent-voice configure hermes.
+      HERMES_CHOICE="$1"
+      shift
+      ;;
     --default-voice)
       [[ $# -ge 2 && "$2" =~ ^[a-z0-9_]+$ ]] || { echo "--default-voice needs a voice name like fig_warm_deadpan" >&2; exit 2; }
       DEFAULT_VOICE_CHOICE="$2"
@@ -96,10 +103,38 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Resolve every installed choice before anything is copied: an explicit flag wins,
+# then the state file from an earlier install, then (once) a setup manifest.
+manifest_value() {
+  [[ -f "$STATE_DIR/install-manifest.json" ]] && command -v jq >/dev/null 2>&1 || return 0
+  jq -r --arg key "$1" '.[$key] // empty' "$STATE_DIR/install-manifest.json" 2>/dev/null || true
+}
+if [[ -z "$DEFAULT_VOICE_CHOICE" && ! -e "$DEFAULT_VOICE_PATH" ]]; then
+  recorded_voice="$(manifest_value default_voice)"
+  [[ ! "$recorded_voice" =~ ^[a-z0-9_]+$ ]] || DEFAULT_VOICE_CHOICE="$recorded_voice"
+fi
 case "$SERVICE_CHOICE" in
   --service) INSTALL_SERVICE=1 ;;
   --no-service) INSTALL_SERVICE=0 ;;
-  *) if [[ -e "$NO_SERVICE_MARKER" ]]; then INSTALL_SERVICE=0; else INSTALL_SERVICE=1; fi ;;
+  *)
+    INSTALL_SERVICE=1
+    if [[ -e "$NO_SERVICE_MARKER" ]]; then
+      INSTALL_SERVICE=0
+    elif [[ "$(manifest_value service_mode)" == "session" || "$(manifest_value service_mode)" == "foreground" ]]; then
+      INSTALL_SERVICE=0
+    fi
+    ;;
+esac
+case "$HERMES_CHOICE" in
+  --with-hermes) INSTALL_HERMES=1 ;;
+  --without-hermes) INSTALL_HERMES=0 ;;
+  *)
+    INSTALL_HERMES=1
+    # setup/setup.sh installs never carried the Hermes integration (work-Mac boundary).
+    if [[ -e "$WITHOUT_HERMES_MARKER" || "$(manifest_value installer)" == "agent-voice-setup" ]]; then
+      INSTALL_HERMES=0
+    fi
+    ;;
 esac
 
 say() {
@@ -384,22 +419,10 @@ start_launchd_service() {
 
 # The server reads default-voice at startup; no-service keeps later re-runs off launchd.
 record_install_choices() {
-  local manifest="$STATE_DIR/install-manifest.json" recorded
-  # One-time migration: installs made before these state files carry the choices
-  # in the setup manifest (default_voice, service_mode).
-  if [[ -f "$manifest" ]] && command -v jq >/dev/null 2>&1; then
-    if [[ -z "$DEFAULT_VOICE_CHOICE" && ! -e "$DEFAULT_VOICE_PATH" ]]; then
-      recorded="$(jq -r '.default_voice // empty' "$manifest" 2>/dev/null || true)"
-      [[ ! "$recorded" =~ ^[a-z0-9_]+$ ]] || DEFAULT_VOICE_CHOICE="$recorded"
-    fi
-    if [[ -z "$SERVICE_CHOICE" && ! -e "$NO_SERVICE_MARKER" ]]; then
-      recorded="$(jq -r '.service_mode // empty' "$manifest" 2>/dev/null || true)"
-      [[ "$recorded" != "session" && "$recorded" != "foreground" ]] || INSTALL_SERVICE=0
-    fi
-  fi
   if [[ "$DRY_RUN" -eq 1 ]]; then
     [[ -z "$DEFAULT_VOICE_CHOICE" ]] || would "write $DEFAULT_VOICE_PATH = $DEFAULT_VOICE_CHOICE"
     would "service: $([[ "$INSTALL_SERVICE" -eq 1 ]] && echo launchd || echo none)"
+    would "hermes integration: $([[ "$INSTALL_HERMES" -eq 1 ]] && echo installed || echo omitted)"
     return 0
   fi
   mkdir -p "$STATE_DIR"
@@ -407,11 +430,8 @@ record_install_choices() {
     printf '%s\n' "$DEFAULT_VOICE_CHOICE" >"$DEFAULT_VOICE_PATH"
     chmod 644 "$DEFAULT_VOICE_PATH"
   fi
-  if [[ "$INSTALL_SERVICE" -eq 1 ]]; then
-    rm -f "$NO_SERVICE_MARKER"
-  else
-    : >"$NO_SERVICE_MARKER"
-  fi
+  if [[ "$INSTALL_SERVICE" -eq 1 ]]; then rm -f "$NO_SERVICE_MARKER"; else : >"$NO_SERVICE_MARKER"; fi
+  if [[ "$INSTALL_HERMES" -eq 1 ]]; then rm -f "$WITHOUT_HERMES_MARKER"; else : >"$WITHOUT_HERMES_MARKER"; fi
 }
 
 seed_default_pronunciations() {
@@ -487,6 +507,7 @@ else
   rm -rf "$APP_DIR" "$BIN_DIR"
   mkdir -p "$APP_DIR" "$BIN_DIR"
   cp -R "$src/agent_voice" "$APP_DIR/agent_voice"
+  [[ "$INSTALL_HERMES" -eq 1 ]] || rm -f "$APP_DIR/agent_voice/hermes_config.py"
   cp "$src/pyproject.toml" "$APP_DIR/pyproject.toml"
   if [[ -f "$src/uv.lock" ]]; then
     cp "$src/uv.lock" "$APP_DIR/uv.lock"

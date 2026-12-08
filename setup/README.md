@@ -218,10 +218,12 @@ bun audition/audition.ts --server http://127.0.0.1:8880 --write-baseline
 `setup.sh` takes the committed `HEAD` of the surrounding agent-voice checkout,
 with its four-voice `chesapeake_balanced`/`chesapeake_balanced_female`/
 `cool_street_deadpan`/`fig_warm_deadpan` catalog, and delegates runtime setup to
-agent-voice's own `install.sh`. Uncommitted edits are not installed. Only a
-work-approved runtime allowlist is staged: the local server modules, lifecycle
-and speech helpers, locked dependencies, voice catalog, and pronunciation
-configuration; unrelated integration and development files are not installed.
+agent-voice's own `install.sh`. Uncommitted edits are not installed. The
+installer copies only the runtime files (server modules, lifecycle and speech
+helpers, locked dependencies, voice catalog, pronunciation configuration), and
+setup passes `--without-hermes`, so the Hermes integration stays off this Mac.
+The installer remembers that choice, the default voice and the service mode, so
+a later `scripts/sync-installed` keeps all three.
 The installed server is configured as follows:
 
 1. Application files and an isolated Python environment are installed under

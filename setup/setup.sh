@@ -377,44 +377,16 @@ prepare_service_transition() {
   esac
 }
 
-strip_agent_voice_configure_command() {
-  local target="$1"
-  local rendered original_mode
-
-  original_mode="$(file_mode "$target")" || return 1
-  rendered="$(mktemp "$TEMP_ROOT/agent-voice-cli.XXXXXX")"
-  awk '
-    /^  configure / { next }
-    $0 == "  configure)" { skip = 1; next }
-    $0 == "  restore)" { skip = 0 }
-    !skip { print }
-  ' "$target" >"$rendered"
-  chmod "$original_mode" "$rendered" || return 1
-  mv "$rendered" "$target"
-}
-
 prepare_install_source() {
   local stage="$TEMP_ROOT/agent-voice-install"
   local source_archive="$TEMP_ROOT/agent-voice-source.tar"
-  git -C "$SOURCE_DIR" archive --format=tar "$AGENT_VOICE_COMMIT" -o "$source_archive" \
-    install.sh \
-    pyproject.toml \
-    uv.lock \
-    README.md \
-    agent_voice/__init__.py \
-    agent_voice/mute_state.py \
-    agent_voice/server.py \
-    agent_voice/voices.py \
-    config/pronunciations.json \
-    scripts/agent-voice \
-    scripts/agent-speak \
-    scripts/agent-voice-summary
+  # install.sh copies only the runtime files; the Hermes integration is left out by --without-hermes.
+  git -C "$SOURCE_DIR" archive --format=tar "$AGENT_VOICE_COMMIT" -o "$source_archive"
   mkdir -p "$stage"
   tar -xf "$source_archive" -C "$stage"
   # agent-voice runs all MLX work on one thread (PR #25, kept by #26); never install a server without it.
   grep -Fq "def _on_mlx_thread(" "$stage/agent_voice/server.py" ||
     die "this agent-voice server lacks the one-MLX-thread fix"
-  strip_agent_voice_configure_command "$stage/scripts/agent-voice"
   printf '%s\n' "$stage"
 }
 
@@ -422,7 +394,7 @@ install_agent_voice() {
   local stage
   # launchd: write the LaunchAgent but leave it stopped until download_qwen_model
   # has verified the snapshot; start_selected_service starts it.
-  local flags=(--no-codex-config --default-voice "$SELECTED_VOICE")
+  local flags=(--no-codex-config --default-voice "$SELECTED_VOICE" --without-hermes)
   if [[ "$SERVICE_MODE" == "launchd" ]]; then
     flags+=(--service --no-start)
   else
