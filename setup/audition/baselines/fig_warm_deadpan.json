@@ -1,0 +1,79 @@
+{
+  "voice": "fig_warm_deadpan",
+  "server": "http://127.0.0.1:8880",
+  "created_at": "2026-11-21T19:19:34.075Z",
+  "lines": [
+    {
+      "line": "Done. Old tabs need one reload to pick it up.",
+      "median_f0": 253,
+      "p90_f0": 353,
+      "voiced_frames": 180,
+      "seconds": 3.28,
+      "rtf": 0.27,
+      "wer": 0.1
+    },
+    {
+      "line": "Fixed and tested. The bridge survives LifeOS upgrades now.",
+      "median_f0": 224,
+      "p90_f0": 333,
+      "voiced_frames": 232,
+      "seconds": 4.32,
+      "rtf": 0.25,
+      "wer": 0
+    },
+    {
+      "line": "Nothing to sync. Live agent-voice already has it all, and the rest only touches setup.sh's Claude config.",
+      "median_f0": 240,
+      "p90_f0": 308,
+      "voiced_frames": 417,
+      "seconds": 8.88,
+      "rtf": 0.25,
+      "wer": 0.105
+    },
+    {
+      "line": "Pushed and signed. The ISA stays on your machine only.",
+      "median_f0": 300,
+      "p90_f0": 400,
+      "voiced_frames": 254,
+      "seconds": 4.32,
+      "rtf": 0.26,
+      "wer": 0
+    },
+    {
+      "line": "Commit two b c one e five seven is verified on GitHub, and the pull request has one approval.",
+      "median_f0": 250,
+      "p90_f0": 338,
+      "voiced_frames": 420,
+      "seconds": 6.08,
+      "rtf": 0.25,
+      "wer": 0.421
+    },
+    {
+      "line": "Starting the audit of forty seven files. I'll speak again at the boundary, around nine thirty.",
+      "median_f0": 304,
+      "p90_f0": 375,
+      "voiced_frames": 343,
+      "seconds": 5.44,
+      "rtf": 0.25,
+      "wer": 0.25
+    },
+    {
+      "line": "Make setup the fix after every upgrade: own the shim, carry the patches, refuse what it doesn't recognize.",
+      "median_f0": 258,
+      "p90_f0": 387,
+      "voiced_frames": 398,
+      "seconds": 6.8,
+      "rtf": 0.25,
+      "wer": 0
+    },
+    {
+      "line": "Models are current. M L X audio is five hundred seventy six commits behind, with real Qwen fixes worth taking.",
+      "median_f0": 270,
+      "p90_f0": 369,
+      "voiced_frames": 459,
+      "seconds": 7.76,
+      "rtf": 0.25,
+      "wer": 0.4
+    }
+  ]
+}
