@@ -64,3 +64,74 @@ def test_health_lists_cloned_voices_without_loading_models(voices_dir: Path, mon
     monkeypatch.setattr(server, "get_clone_model", lambda: pytest.fail("health must not load the clone model"))
     body = fastapi_testclient.TestClient(server.app).get("/v1/health").json()
     assert body["cloned_voices"] == ["steady"] and body["clone_model_id"] == server.CLONE_MODEL_ID
+
+
+def test_mlx_thread_runs_jobs_on_one_thread_reentrantly_and_returns_errors() -> None:
+    import threading
+
+    import agent_voice.server as server
+
+    seen: list[int] = []
+
+    def inner() -> int:
+        seen.append(threading.get_ident())
+        return 7
+
+    def outer() -> int:
+        seen.append(threading.get_ident())
+        return server._on_mlx_thread(inner) + 1  # re-entrant: must not deadlock
+
+    results = [server._on_mlx_thread(outer) for _ in range(3)]
+    worker_results: list[int] = []
+    t = threading.Thread(target=lambda: worker_results.append(server._on_mlx_thread(outer)))
+    t.start()
+    t.join(10)
+    assert results == [8, 8, 8] and worker_results == [8]
+    assert len(set(seen)) == 1 and seen[0] != threading.get_ident()
+
+    def boom() -> None:
+        raise ValueError("bad job")
+
+    with pytest.raises(ValueError, match="bad job"):
+        server._on_mlx_thread(boom)
+    assert server._on_mlx_thread(inner) == 7  # the worker survives a failed job
+
+
+def test_clone_segment_passes_reference_and_transcript_to_base_model(voices_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import numpy as np
+
+    import agent_voice.server as server
+
+    monkeypatch.setattr(server, "_clone_reference_audio", lambda model, clone: "REF-AUDIO")
+    calls: dict[str, Any] = {}
+
+    class Result:
+        audio = np.zeros(2400, dtype=np.float32)
+        sample_rate = 24000
+        token_count = 1
+
+    class FakeBase:
+        sample_rate = 24000
+
+        def generate(self, **kwargs: Any) -> Any:
+            calls.update(kwargs)
+            return iter([Result()])
+
+        def generate_voice_design(self, **kwargs: Any) -> Any:
+            pytest.fail("a cloned voice must not use VoiceDesign")
+
+    clone = server.clone_voice("steady")
+    server._on_mlx_thread(
+        server._generate_audio_segment, model=FakeBase(), text="Hello there.", instruct="", language="English",
+        max_tokens=64, seed=1, clone=clone,
+    )
+    assert calls["ref_audio"] == "REF-AUDIO" and calls["ref_text"] == "A reference line."
+    assert calls["lang_code"] == "english" and calls["split_pattern"] == "" and calls["temperature"] == server.CLONE_TEMPERATURE
+
+
+def test_voices_dir_expands_tilde_in_agent_voice_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    import agent_voice.server as server
+
+    monkeypatch.delenv("AGENT_VOICE_VOICES_DIR", raising=False)
+    monkeypatch.setenv("AGENT_VOICE_HOME", "~/av-home")
+    assert server._voices_dir() == Path("~/av-home").expanduser() / "voices"

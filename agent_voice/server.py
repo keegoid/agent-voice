@@ -29,6 +29,7 @@ import numpy as np
 import soundfile as sf
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -209,7 +210,7 @@ def _voices_dir() -> Path:
     configured = os.getenv("AGENT_VOICE_VOICES_DIR")
     if configured:
         return Path(configured).expanduser()
-    return Path(os.getenv("AGENT_VOICE_HOME") or Path.home() / ".agent-voice") / "voices"
+    return Path(os.getenv("AGENT_VOICE_HOME") or Path.home() / ".agent-voice").expanduser() / "voices"
 
 
 def clone_voice(name: str | None) -> CloneVoice | None:
@@ -237,6 +238,7 @@ def clone_voice_names() -> list[str]:
 
 
 _clone_ref_cache: dict[tuple[str, float], Any] = {}
+_CLONE_REF_CACHE_MAX = 4  # a few voices in rotation stay loaded; a re-recorded file gets a new key
 
 
 def _clone_reference_audio(model: Any, clone: CloneVoice) -> Any:
@@ -247,7 +249,10 @@ def _clone_reference_audio(model: Any, clone: CloneVoice) -> Any:
         from mlx_audio.tts.generate import load_audio
 
         cached = load_audio(str(clone.audio_path), sample_rate=model.sample_rate)
-        _clone_ref_cache.clear()  # one live reference per voice change keeps memory flat
+        for stale in [k for k in _clone_ref_cache if k[0] == key[0]]:
+            del _clone_ref_cache[stale]  # an older version of this same file
+        while len(_clone_ref_cache) >= _CLONE_REF_CACHE_MAX:
+            del _clone_ref_cache[next(iter(_clone_ref_cache))]  # oldest first
         _clone_ref_cache[key] = cached
     return cached
 
@@ -766,9 +771,11 @@ def _generate_audio_segment_once(
 
     if clone is not None:
         retry = attempt > 0
+        with _tts_watchdog(text):  # decoding the reference is part of the work the watchdog bounds
+            ref_audio = _clone_reference_audio(model, clone)
         results = model.generate(
             text=text,
-            ref_audio=_clone_reference_audio(model, clone),
+            ref_audio=ref_audio,
             ref_text=clone.text,
             lang_code=language.lower() if language else "auto",
             temperature=TTS_RETRY_TEMPERATURE if retry else CLONE_TEMPERATURE,
@@ -1777,7 +1784,8 @@ async def audio_transcriptions(
             if value is not None
         }
         gen_kwargs = _filter_generation_kwargs(stt_model, gen_kwargs)
-        lines = _on_mlx_thread(_generate_transcription_lines, stt_model, tmp_path, gen_kwargs)
+        # Wait for the MLX thread off the event loop: transcription can queue behind a long synthesis.
+        lines = await run_in_threadpool(_on_mlx_thread, _generate_transcription_lines, stt_model, tmp_path, gen_kwargs)
     except RuntimeError as exc:
         try:
             os.remove(tmp_path)
