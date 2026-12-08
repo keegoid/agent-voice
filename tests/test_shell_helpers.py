@@ -458,6 +458,19 @@ def test_agent_voice_summary_keeps_existing_output_when_the_server_rejects(tmp_p
     assert output.read_bytes() == b"previous audio"
 
 
+def test_agent_voice_summary_refuses_a_directory_as_output(tmp_path: Path) -> None:
+    helper = require_executable("agent-voice-summary")
+
+    with MockSpeechServer() as server:
+        result = run_with_home(
+            [str(helper), "--server", server.url, "--output", str(tmp_path), "--no-play", "hi"], tmp_path
+        )
+
+    assert result.returncode == 2
+    assert "not a directory" in result.stderr
+    assert server.requests == []
+
+
 def test_agent_voice_summary_omits_voice_so_the_server_default_applies(tmp_path: Path) -> None:
     helper = require_executable("agent-voice-summary")
 

@@ -602,3 +602,15 @@ def test_installer_treats_a_setup_manifest_as_without_hermes(tmp_path: Path) -> 
     assert result.returncode == 0, result.stderr
     assert not (state / "app" / "agent_voice" / "hermes_config.py").exists()
     assert (state / "without-hermes").exists()
+
+
+def test_installer_refuses_an_unreadable_manifest(tmp_path: Path) -> None:
+    state = _state(tmp_path)
+    state.mkdir(parents=True)
+    (state / "install-manifest.json").write_text('{"service_mode": "session"', encoding="utf-8")
+
+    result = run_with_home([str(require_installer()), "--no-codex-config"], tmp_path, timeout=20)
+
+    assert result.returncode == 1
+    assert "Cannot read" in result.stderr
+    assert not (state / "app").exists()

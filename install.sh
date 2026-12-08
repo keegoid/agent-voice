@@ -107,8 +107,14 @@ done
 # then the state file from an earlier install, then (once) a setup manifest.
 manifest_value() {
   [[ -f "$STATE_DIR/install-manifest.json" ]] && command -v jq >/dev/null 2>&1 || return 0
-  jq -r --arg key "$1" '.[$key] // empty' "$STATE_DIR/install-manifest.json" 2>/dev/null || true
+  jq -r --arg key "$1" '.[$key] // ""' "$STATE_DIR/install-manifest.json"
 }
+# Fail closed: an unreadable manifest might hold choices (session mode, no Hermes) we must keep.
+if [[ -f "$STATE_DIR/install-manifest.json" ]] && command -v jq >/dev/null 2>&1 \
+  && ! jq -e 'type == "object"' "$STATE_DIR/install-manifest.json" >/dev/null 2>&1; then
+  echo "Cannot read $STATE_DIR/install-manifest.json; fix or remove it before installing." >&2
+  exit 1
+fi
 if [[ -z "$DEFAULT_VOICE_CHOICE" && ! -e "$DEFAULT_VOICE_PATH" ]]; then
   recorded_voice="$(manifest_value default_voice)"
   [[ ! "$recorded_voice" =~ ^[a-z0-9_]+$ ]] || DEFAULT_VOICE_CHOICE="$recorded_voice"

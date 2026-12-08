@@ -1629,3 +1629,12 @@ def test_speech_rejects_an_explicitly_empty_voice(monkeypatch: pytest.MonkeyPatc
     response = TestClient(app).post("/v1/audio/speech", json={"input": "hello", "voice": "", "response_format": "wav"})
 
     assert response.status_code == 400
+
+
+def test_speech_rejects_an_explicit_null_voice(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = locate_fastapi_app()
+    patch_generation(monkeypatch, app, lambda *_a, **_k: b"RIFFfakeWAVEfmt ")
+
+    response = TestClient(app).post("/v1/audio/speech", json={"input": "hello", "voice": None, "response_format": "wav"})
+
+    assert response.status_code == 400

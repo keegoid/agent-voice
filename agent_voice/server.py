@@ -1595,7 +1595,10 @@ def audio_speech(request: RequestPayload) -> Response:
 
     custom_instruct = request.instruct.strip() if request.instruct else ""
     # Omitted means the installed default; an explicit name (even "") must be a known voice.
-    request.voice = _default_voice() if request.voice is None else resolve_voice(request.voice)
+    if request.voice is None and "voice" not in request.model_fields_set:
+        request.voice = _default_voice()
+    else:
+        request.voice = resolve_voice(request.voice or "")
     voice_design = custom_instruct or VOICE_DESIGNS.get(request.voice) or ""
     if not voice_design:
         raise HTTPException(

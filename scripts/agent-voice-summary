@@ -146,6 +146,7 @@ fi
 
 
 if [[ -n "$output" ]]; then
+  [[ ! -d "$output" ]] || { echo "--output must be a file path, not a directory: $output" >&2; exit 2; }
   wav="$output"
   cleanup=0
 else
