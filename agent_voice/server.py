@@ -222,7 +222,7 @@ def clone_voice(name: str | None) -> CloneVoice | None:
     try:
         text = text_path.read_text(encoding="utf-8").strip()
         mtime = audio_path.stat().st_mtime
-    except OSError:
+    except (OSError, UnicodeDecodeError):  # unreadable or not UTF-8: not a usable clone, never a crash
         return None
     if not text or not audio_path.is_file():
         return None

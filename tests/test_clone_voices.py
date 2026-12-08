@@ -135,3 +135,13 @@ def test_voices_dir_expands_tilde_in_agent_voice_home(monkeypatch: pytest.Monkey
     monkeypatch.delenv("AGENT_VOICE_VOICES_DIR", raising=False)
     monkeypatch.setenv("AGENT_VOICE_HOME", "~/av-home")
     assert server._voices_dir() == Path("~/av-home").expanduser() / "voices"
+
+
+def test_a_non_utf8_transcript_skips_that_voice_without_breaking_health(voices_dir: Path) -> None:
+    import agent_voice.server as server
+
+    (voices_dir / "garbled.wav").write_bytes(b"RIFF0000WAVE")
+    (voices_dir / "garbled.txt").write_bytes(b"\xff\xfe\xfa not utf-8")
+    assert server.clone_voice("garbled") is None
+    body = fastapi_testclient.TestClient(server.app).get("/v1/health")
+    assert body.status_code == 200 and body.json()["cloned_voices"] == ["steady"]
