@@ -20,12 +20,26 @@ the same preset can sometimes land with surprising energy, emotion, or timing.
 
 Version 1 supports macOS Apple Silicon only.
 
-For the full stack (Homebrew dependencies, a checksum-verified Qwen model,
-Claude Code voice cues, an optional LifeOS voice bridge, and an audible
-synthesis test), run [`setup/setup.sh`](setup/README.md) from a clone of this
-repository. It installs that checkout, and is also the install
-[agent-talk](https://github.com/keegoid/agent-talk) expects (add `--no-claude`
-for the voice without Claude Code cues). The steps below install the server alone.
+### One-command setup (recommended)
+
+```bash
+git clone --branch v0.3.0 https://github.com/keegoid/agent-voice &&
+  cd agent-voice &&
+  ./setup/setup.sh
+```
+
+This installs the full stack: Homebrew dependencies, a checksum-verified Qwen
+model, Claude Code voice cues, an optional LifeOS voice bridge, and an audible
+synthesis test. It is also the install [agent-talk] expects. Add `--no-claude`
+for the voice without Claude Code cues. Options and details: [`setup/README.md`].
+
+[agent-talk]: https://github.com/keegoid/agent-talk
+[`setup/README.md`]: setup/README.md
+
+### Server only
+
+To install just the speech server, without the Claude Code cues or the
+synthesis test:
 
 ```bash
 tmp="$(mktemp -d)"
