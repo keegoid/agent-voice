@@ -101,6 +101,34 @@ Useful options:
 `--no-play` still synthesizes and validates a real WAV; it only suppresses
 speaker playback.
 
+## Upgrading from agent-voice-setup
+
+If you installed with the old `agent-voice-setup` repo, run this setup instead.
+It is the same installer, moved here: it uses the same state folder
+(`~/.agent-voice`) and the same markers, so it recognizes your earlier install
+and replaces its own pieces in place instead of adding second copies.
+
+1. Preview first: `./setup/setup.sh --dry-run` prints every change without
+   making it.
+2. Run it: `./setup/setup.sh`. Every file it is about to change is copied first
+   to `~/.agent-voice/backups/setup-<time>/` (see [Rollback](#rollback)).
+3. Your old `agent-voice-setup` clone is no longer used. Check it for work of your
+   own first (`git status --ignored` and `git log @{u}..` there), then delete it.
+
+| On a re-run | What happens |
+|---|---|
+| agent-voice in `~/.agent-voice` | Reinstalled from this checkout |
+| LaunchAgent, `agent-speak`, session helper | Rewritten, after a backup |
+| Its block in `~/.claude/CLAUDE.md` | Replaced in place; the rest of the file is left alone |
+| `~/.claude/settings.json` | Its own permission and hooks added only if missing; everything else is kept |
+| Startup catchphrase | Kept when you press Enter |
+| Default voice | The prompt starts at `fig_warm_deadpan`, not your previous pick: choose it again, or pass `--voice NAME` |
+| A cloned voice | Gone: voices are designed from a description now (see [Why not cloned voices](#why-not-cloned-voices)) |
+
+To have a conversation with your agent in this voice, not only hear it, see
+[agent-talk](https://github.com/keegoid/agent-talk): its `./setup.sh` finds an
+existing agent-voice and adds the ears, the brain and a named agent.
+
 ## Installed state
 
 | Path or endpoint | Purpose |
