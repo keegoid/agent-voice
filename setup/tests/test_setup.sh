@@ -363,11 +363,11 @@ CLAUDE_INSTRUCTIONS="$CLAUDE_DIR/CLAUDE.md"; CLAUDE_SETTINGS="$CLAUDE_DIR/settin
 STATE_DIR="$NC_ROOT/state"; BACKUP_DIR="$STATE_DIR/backups/test"
 printf '%s\n' 'mine' "$CLAUDE_BLOCK_BEGIN" 'old cues' "$CLAUDE_BLOCK_END" >"$CLAUDE_INSTRUCTIONS"
 old="AGENT_VOICE_SPEAK_LOCK_WAIT_SECONDS=10 \"$AGENT_SPEAK\" 'hi' >/dev/null 2>&1 || true"
-jq -n --arg old "$old" '{custom: 1, hooks: {SessionStart: [{matcher: "startup", hooks: [{type: "command", command: $old}]}, {hooks: [{type: "command", command: "keep-me"}]}]}}' >"$CLAUDE_SETTINGS"
+jq -n --arg old "$old" --arg rule "Bash($AGENT_SPEAK:*)" '{custom: 1, permissions: {allow: ["Read", $rule]}, hooks: {SessionStart: [{matcher: "startup", hooks: [{type: "command", command: $old}]}, {hooks: [{type: "command", command: "keep-me"}]}]}}' >"$CLAUDE_SETTINGS"
 SERVICE_MODE="session"; configure_claude >/dev/null
 [[ "$(cat "$CLAUDE_INSTRUCTIONS")" == "mine" ]]
 jq -e --arg s "\"$AGENT_VOICE_SESSION\" start" '
-  .custom == 1 and (has("permissions") | not)
+  .custom == 1 and .permissions.allow == ["Read"]
   and ([.hooks.SessionStart[] | select(.matcher == "startup")] | length) == 0
   and ([.hooks.SessionStart[].hooks[] | select(.command == "keep-me")] | length) == 1
   and ([.hooks.SessionStart[].hooks[] | select(.command == $s)] | length) == 1

@@ -816,6 +816,27 @@ unconfigure_claude_cues() {
   backup_path "$CLAUDE_SETTINGS"
   STARTUP_PHRASE="" configure_claude_startup_hook
   configure_claude_session_hook
+  remove_claude_permission
+}
+
+# Drops only the exact rule configure_claude_permission adds; other allow rules stay.
+remove_claude_permission() {
+  local rule temp_settings
+  rule="Bash($AGENT_SPEAK:*)"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    would remove-json-array-value "$CLAUDE_SETTINGS" permissions.allow "$rule"
+    return 0
+  fi
+  temp_settings="$(mktemp "$TEMP_ROOT/claude-permission.XXXXXX")"
+  jq --arg rule "$rule" '
+    if (.permissions.allow? | type) == "array"
+    then .permissions.allow |= map(select(. != $rule))
+    else .
+    end
+  ' "$CLAUDE_SETTINGS" >"$temp_settings" ||
+    die "could not remove the agent-speak permission from $CLAUDE_SETTINGS"
+  mv "$temp_settings" "$CLAUDE_SETTINGS"
+  chmod 600 "$CLAUDE_SETTINGS"
 }
 
 # --- LifeOS mode -------------------------------------------------------------
