@@ -23,9 +23,9 @@ Version 1 supports macOS Apple Silicon only.
 ### One-command setup (recommended)
 
 ```bash
-git clone --branch v0.3.0 https://github.com/keegoid/agent-voice
-cd agent-voice
-./setup/setup.sh
+git clone --branch v0.3.0 https://github.com/keegoid/agent-voice &&
+  cd agent-voice &&
+  ./setup/setup.sh
 ```
 
 This installs the full stack: Homebrew dependencies, a checksum-verified Qwen
