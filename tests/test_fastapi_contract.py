@@ -136,6 +136,9 @@ def test_notify_endpoint_falls_back_from_old_voice_ids(
 ) -> None:
     import agent_voice.server as server
 
+    # The built-in default, not whatever default-voice this machine has installed.
+    monkeypatch.setenv("AGENT_VOICE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("AGENT_VOICE_DEFAULT_VOICE", raising=False)
     seen: dict[str, Any] = {}
     monkeypatch.setenv("AGENT_VOICE_MUTE_STATE", str(tmp_path / "mute.json"))
     monkeypatch.delenv("AGENT_VOICE_MUTED", raising=False)
@@ -360,9 +363,13 @@ def test_notify_rate_limit_falls_back_for_malformed_trusted_xff(
 
 
 def test_notify_health_reports_compatibility_state_without_generation(
+    tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import agent_voice.server as server
+
+    monkeypatch.setenv("AGENT_VOICE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("AGENT_VOICE_DEFAULT_VOICE", raising=False)
 
     server._notify_request_counts.clear()
     monkeypatch.setattr(server, "generate_audio", lambda *_args, **_kwargs: pytest.fail("health must not generate"))
