@@ -112,8 +112,8 @@ and replaces its own pieces in place instead of adding second copies.
    making it.
 2. Run it: `./setup/setup.sh`. Every file it is about to change is copied first
    to `~/.agent-voice/backups/setup-<time>/` (see [Rollback](#rollback)).
-3. Your old `agent-voice-setup` clone is no longer used. Check it for changes of
-   your own first (`git status` there), then delete it.
+3. Your old `agent-voice-setup` clone is no longer used. Check it for work of your
+   own first (`git status --ignored` and `git log @{u}..` there), then delete it.
 
 | On a re-run | What happens |
 |---|---|
