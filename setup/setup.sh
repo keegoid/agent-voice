@@ -43,6 +43,8 @@ AGENT_NAME="${AGENT_VOICE_SETUP_NAME:-}"
 STARTUP_PHRASE="${AGENT_VOICE_SETUP_STARTUP_PHRASE-}"
 STARTUP_PHRASE_SET="${AGENT_VOICE_SETUP_STARTUP_PHRASE+1}"
 FOREGROUND_SERVICE_STARTED=0
+# 0 with --no-claude: install the voice only and leave Claude Code alone.
+CLAUDE_INTEGRATION=1
 TEMP_ROOT=""
 
 # LifeOS mode: detected from the LifeOS launcher, or forced with --lifeos /
@@ -80,6 +82,9 @@ Options:
   --name NAME          Name Claude speaks as: "NAME here." (default: Claude Code).
   --startup-phrase TEXT
                        Phrase spoken once at session start (default: none).
+  --no-claude         Install the voice only: no CLAUDE.md cues, startup phrase
+                       or agent-speak permission (removes earlier ones). For
+                       apps such as agent-talk that speak for themselves.
   --lifeos            Force LifeOS mode (default: detected from ~/.claude/LIFEOS).
   --no-lifeos         Force plain Claude Code mode even when LifeOS is present.
   --lifeos-only       Only (re)apply the LifeOS voice bridge: shim, settings,
@@ -168,6 +173,10 @@ parse_args() {
         STARTUP_PHRASE_SET=1
         shift 2
         ;;
+      --no-claude)
+        CLAUDE_INTEGRATION=0
+        shift
+        ;;
       --lifeos)
         LIFEOS_MODE="on"
         shift
@@ -208,6 +217,11 @@ parse_args() {
     launchd|session|foreground) ;;
     *) die "invalid service mode: $SERVICE_MODE (expected launchd, session, or foreground)" ;;
   esac
+  if [[ "$CLAUDE_INTEGRATION" -eq 0 ]]; then
+    # The LifeOS bridge is Claude Code wiring too.
+    [[ "$LIFEOS_MODE" != "on" ]] || die "--no-claude cannot be combined with LifeOS mode"
+    LIFEOS_MODE="off"
+  fi
 }
 
 set_selected_voice_from_choice() {
@@ -248,6 +262,7 @@ select_setup_voice() {
 }
 
 select_agent_identity() {
+  [[ "$CLAUDE_INTEGRATION" -eq 1 ]] || return 0
   if lifeos_enabled; then
     # LifeOS names the DA and speaks its own closers; only the launcher's
     # startup catchphrase is ours to set, and an empty answer keeps it.
@@ -768,6 +783,10 @@ configure_claude_startup_hook() {
 }
 
 configure_claude() {
+  if [[ "$CLAUDE_INTEGRATION" -eq 0 ]]; then
+    unconfigure_claude_cues
+    return 0
+  fi
   if lifeos_enabled; then
     say "LifeOS detected: leaving CLAUDE.md and spoken cues to LifeOS"
     remove_claude_instructions_block
@@ -782,6 +801,21 @@ configure_claude() {
   configure_claude_permission
   configure_claude_session_hook
   configure_claude_startup_hook
+}
+
+# --no-claude: removes the cue block and startup phrase an earlier run wrote and adds
+# nothing. Session mode still needs its SessionStart hook to start the server.
+unconfigure_claude_cues() {
+  say "Skipping Claude Code voice cues (--no-claude)"
+  remove_claude_instructions_block
+  if [[ "$SERVICE_MODE" == "session" && ! -e "$CLAUDE_SETTINGS" && "$DRY_RUN" -ne 1 ]]; then
+    mkdir -p "$CLAUDE_DIR"
+    printf '{}\n' >"$CLAUDE_SETTINGS"
+  fi
+  [[ -e "$CLAUDE_SETTINGS" ]] || return 0
+  backup_path "$CLAUDE_SETTINGS"
+  STARTUP_PHRASE="" configure_claude_startup_hook
+  configure_claude_session_hook
 }
 
 # --- LifeOS mode -------------------------------------------------------------
@@ -1035,7 +1069,7 @@ wait_for_json_endpoint() {
 
 
 run_voice_test() {
-  local wav play_args=() health
+  local wav play_args=() health phrase
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
     would wait-for-health "$VOICE_SERVER_URL/v1/health"
@@ -1058,12 +1092,17 @@ run_voice_test() {
   if [[ "$PLAY_TEST" -ne 1 ]]; then
     play_args+=(--no-play)
   fi
+  if [[ "$CLAUDE_INTEGRATION" -eq 1 ]]; then
+    phrase="Agent voice is installed. Qwen three T T S is running locally, and ${AGENT_NAME:-$DEFAULT_AGENT_NAME} is ready to speak progress summaries."
+  else
+    phrase="Agent voice is installed. Qwen three T T S is running locally."
+  fi
   say "Synthesizing a real Qwen3-TTS test clip"
   "$AGENT_VOICE_SUMMARY" \
     --voice "$SELECTED_VOICE" \
     --output "$wav" \
     "${play_args[@]}" \
-    "Agent voice is installed. Qwen three T T S is running locally, and ${AGENT_NAME:-$DEFAULT_AGENT_NAME} is ready to speak progress summaries."
+    "$phrase"
 
   "$STATE_DIR/app/.venv/bin/python" - "$wav" <<'PY'
 import sys
@@ -1109,8 +1148,10 @@ print_summary() {
   if lifeos_enabled; then
     say "LifeOS: speech via $VOICE_SHIM_URL ($VOICE_SHIM_LABEL); CLAUDE.md left to LifeOS"
     say "After a LifeOS upgrade: $SCRIPT_DIR/setup.sh --lifeos-only"
-  else
+  elif [[ "$CLAUDE_INTEGRATION" -eq 1 ]]; then
     say "Claude instructions: $CLAUDE_INSTRUCTIONS"
+  else
+    say "Claude Code: not configured (--no-claude)"
   fi
   say "Claude settings: $CLAUDE_SETTINGS"
   say "Backups: $BACKUP_DIR"

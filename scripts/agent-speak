@@ -3,6 +3,12 @@
 
 set +e
 
+# agent-talk speaks every reply itself and marks the agents it runs with this channel.
+# A cue from one of them (CLAUDE.md cues, a startup hook) would talk over that reply.
+if [[ "${LIFEOS_NOTIFICATION_CHANNEL:-}" == "agent-talk" ]]; then
+  exit 0
+fi
+
 helper="${AGENT_VOICE_HELPER:-}"
 if [[ -z "$helper" ]]; then
   helper="$(command -v agent-voice-summary 2>/dev/null || true)"

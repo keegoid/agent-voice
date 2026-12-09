@@ -47,6 +47,33 @@ def test_agent_speak_prepends_configured_speaker_label(tmp_path: Path) -> None:
     assert capture.read_text(encoding="utf-8").strip() == "DEV CEO. hello from tests"
 
 
+def test_agent_speak_stands_down_inside_agent_talk(tmp_path: Path) -> None:
+    agent_speak = require_executable("agent-speak")
+    capture = tmp_path / "spoken.txt"
+    helper = make_fake_bin(
+        tmp_path / "bin",
+        "fake-voice-helper",
+        f"""
+        #!/usr/bin/env bash
+        printf '%s\\n' "$*" >> "{capture}"
+        """,
+    )
+
+    result = run_with_home(
+        [str(agent_speak), "a cue agent-talk would talk over"],
+        tmp_path,
+        extra_env={
+            "AGENT_VOICE_HELPER": str(helper),
+            "AGENT_VOICE_SPEAK_SYNC": "1",
+            "AGENT_VOICE_SPEAK_LOCK": str(tmp_path / "speak.lock"),
+            "LIFEOS_NOTIFICATION_CHANNEL": "agent-talk",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert not capture.exists()
+
+
 def test_agent_speak_does_not_duplicate_existing_label(tmp_path: Path) -> None:
     agent_speak = require_executable("agent-speak")
     capture = tmp_path / "spoken.txt"

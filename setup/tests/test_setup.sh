@@ -349,4 +349,32 @@ TEST
 rm -rf "$review_root"
 grep -Fq 'archive --format=tar "$AGENT_VOICE_COMMIT"' "$SETUP"
 
+# --no-claude (voice only, e.g. for agent-talk): earlier cues and startup phrase are removed, nothing is
+# added, unrelated hooks and keys survive, session mode keeps its server hook, and LifeOS mode is refused.
+noclaude_root="$(mktemp -d)"
+NC_ROOT="$noclaude_root" SETUP_PATH="$SETUP" bash <<'TEST'
+set -euo pipefail
+source "$SETUP_PATH"
+parse_args --no-claude
+[[ "$CLAUDE_INTEGRATION" -eq 0 && "$LIFEOS_MODE" == "off" ]]
+if (parse_args --no-claude --lifeos >/dev/null 2>&1); then echo "--no-claude with --lifeos accepted" >&2; exit 1; fi
+TEMP_ROOT="$NC_ROOT"; CLAUDE_DIR="$NC_ROOT/claude"; mkdir -p "$CLAUDE_DIR"
+CLAUDE_INSTRUCTIONS="$CLAUDE_DIR/CLAUDE.md"; CLAUDE_SETTINGS="$CLAUDE_DIR/settings.json"
+STATE_DIR="$NC_ROOT/state"; BACKUP_DIR="$STATE_DIR/backups/test"
+printf '%s\n' 'mine' "$CLAUDE_BLOCK_BEGIN" 'old cues' "$CLAUDE_BLOCK_END" >"$CLAUDE_INSTRUCTIONS"
+old="AGENT_VOICE_SPEAK_LOCK_WAIT_SECONDS=10 \"$AGENT_SPEAK\" 'hi' >/dev/null 2>&1 || true"
+jq -n --arg old "$old" '{custom: 1, hooks: {SessionStart: [{matcher: "startup", hooks: [{type: "command", command: $old}]}, {hooks: [{type: "command", command: "keep-me"}]}]}}' >"$CLAUDE_SETTINGS"
+SERVICE_MODE="session"; configure_claude >/dev/null
+[[ "$(cat "$CLAUDE_INSTRUCTIONS")" == "mine" ]]
+jq -e --arg s "\"$AGENT_VOICE_SESSION\" start" '
+  .custom == 1 and (has("permissions") | not)
+  and ([.hooks.SessionStart[] | select(.matcher == "startup")] | length) == 0
+  and ([.hooks.SessionStart[].hooks[] | select(.command == "keep-me")] | length) == 1
+  and ([.hooks.SessionStart[].hooks[] | select(.command == $s)] | length) == 1
+' "$CLAUDE_SETTINGS" >/dev/null
+rm -f "$CLAUDE_SETTINGS"; SERVICE_MODE="launchd"; configure_claude >/dev/null
+[[ ! -e "$CLAUDE_SETTINGS" ]]
+TEST
+rm -rf "$noclaude_root"
+
 printf 'setup tests passed\n'

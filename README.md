@@ -23,7 +23,9 @@ Version 1 supports macOS Apple Silicon only.
 For the full stack (Homebrew dependencies, a checksum-verified Qwen model,
 Claude Code voice cues, an optional LifeOS voice bridge, and an audible
 synthesis test), run [`setup/setup.sh`](setup/README.md) from a clone of this
-repository. It installs that checkout. The steps below install the server alone.
+repository. It installs that checkout, and is also the install
+[agent-talk](https://github.com/keegoid/agent-talk) expects (add `--no-claude`
+for the voice without Claude Code cues). The steps below install the server alone.
 
 ```bash
 tmp="$(mktemp -d)"
