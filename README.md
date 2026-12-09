@@ -29,7 +29,7 @@ for the voice without Claude Code cues). The steps below install the server alon
 
 ```bash
 tmp="$(mktemp -d)"
-git clone --depth 1 --branch v0.2.1 https://github.com/keegoid/agent-voice "$tmp/agent-voice"
+git clone --depth 1 --branch v0.3.0 https://github.com/keegoid/agent-voice "$tmp/agent-voice"
 "$tmp/agent-voice/install.sh"
 ```
 

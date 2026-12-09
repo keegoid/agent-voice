@@ -94,7 +94,7 @@ NOTIFY_OSASCRIPT_TIMEOUT_SECONDS = float(os.getenv("AGENT_VOICE_NOTIFY_OSASCRIPT
 NOTIFY_DEFAULT_CORS_ORIGIN = "http://localhost"
 SPEAK_SPOOL_POLL_SECONDS = float(os.getenv("AGENT_VOICE_SPEAK_SPOOL_POLL_SECONDS") or "0.5")
 
-app = FastAPI(title="agent-voice", version="0.2.1")
+app = FastAPI(title="agent-voice", version="0.3.0")
 _tts_model = None
 _stt_model = None
 _tts_model_lock = threading.Lock()
