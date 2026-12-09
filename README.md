@@ -30,9 +30,11 @@ cd agent-voice
 
 This installs the full stack: Homebrew dependencies, a checksum-verified Qwen
 model, Claude Code voice cues, an optional LifeOS voice bridge, and an audible
-synthesis test. It is also the install [agent-talk](https://github.com/keegoid/agent-talk)
-expects. Add `--no-claude` for the voice without Claude Code cues. Options and
-details: [`setup/README.md`](setup/README.md).
+synthesis test. It is also the install [agent-talk] expects. Add `--no-claude`
+for the voice without Claude Code cues. Options and details: [`setup/README.md`].
+
+[agent-talk]: https://github.com/keegoid/agent-talk
+[`setup/README.md`]: setup/README.md
 
 ### Server only
 
