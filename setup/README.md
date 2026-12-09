@@ -95,6 +95,7 @@ Useful options:
 ./setup/setup.sh --name Fig --startup-phrase "Alone, code. Synced, the Figment!"
 ./setup/setup.sh --service-mode session
 ./setup/setup.sh --service-mode foreground
+./setup/setup.sh --no-claude
 ```
 
 `--no-play` still synthesizes and validates a real WAV; it only suppresses
@@ -119,6 +120,20 @@ with two spoken summaries.
 Existing Claude files are preserved outside a marked managed block. Before
 editing them, setup writes copies under `~/.agent-voice/backups/setup-*`.
 The upstream agent-voice installer also backs up the installed app and shims.
+
+### With agent-talk
+
+[agent-talk](https://github.com/keegoid/agent-talk) uses this install as its
+mouth and speaks every reply itself. Either setup shape works with it:
+
+- Default setup keeps Claude Code voice cues for your own terminal sessions.
+  agent-talk marks the agents it runs (`LIFEOS_NOTIFICATION_CHANNEL=agent-talk`),
+  and `agent-speak` stays silent there, so its Work-mode Claude never talks
+  over the reply.
+- `--no-claude` installs the voice only: no `CLAUDE.md` block, startup phrase
+  or `agent-speak` permission, and it removes ones an earlier run wrote. It
+  skips the name and phrase questions; agent-talk takes its name from
+  `bun setup.ts`. It cannot be combined with LifeOS mode.
 
 ### Spoken name and startup phrase
 
@@ -245,7 +260,7 @@ The installed server is configured as follows:
    it exits.
 5. Setup downloads the pinned Qwen3-TTS snapshot into that cache, verifies its
    content-addressed blobs, and confirms the health response reports the
-   expected model and exactly the three supported voices.
+   expected model and exactly the four supported voices.
 6. The final test calls the real speech endpoint, optionally plays the result,
    and validates that the response is a plausible WAV rather than accepting a
    health response as proof of synthesis.
