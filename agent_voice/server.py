@@ -1519,6 +1519,7 @@ def health() -> dict[str, object]:
         "tts_max_tokens": TTS_MAX_TOKENS,
         "tts_watchdog_seconds": TTS_WATCHDOG_SECONDS,
         "stt_model_id": STT_MODEL_ID,
+        "stt_turn_format": "pcm_s16le_16000_mono",
         "stt_processor_id": STT_PROCESSOR_ID,
         "voices": list(VOICE_DESIGNS.keys()),
         "default_voice": _default_voice(),
@@ -1618,6 +1619,34 @@ def audio_speech(request: RequestPayload) -> Response:
             "Server-Timing": metrics.server_timing(),
         },
     )
+
+
+def _transcribe_turn(pcm: bytearray) -> str:
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / np.float32(32768)
+    # Resolve the model outside the MLX job. A concurrent first load may
+    # already hold the model lock while waiting for that same worker.
+    model = get_stt_model()
+    result = _on_mlx_thread(model.generate, samples, language="en")
+    return result.text.strip()
+
+
+@app.post("/v1/audio/turns")
+async def audio_turn(request: Request) -> dict[str, str]:
+    """Recognize English PCM in memory, without multipart upload spooling."""
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "audio/pcm":
+        raise HTTPException(status_code=415, detail="Expected audio/pcm (16 kHz mono signed 16-bit LE)")
+    pcm = bytearray()
+    async for chunk in request.stream():
+        if len(pcm) + len(chunk) > MAX_STT_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Audio turn is too large")
+        pcm.extend(chunk)
+    if not pcm or len(pcm) % 2:
+        raise HTTPException(status_code=400, detail="Expected complete 16-bit PCM samples")
+    try:
+        text = await run_in_threadpool(_transcribe_turn, pcm)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Turn transcription failed") from exc
+    return {"text": text}
 
 
 @app.post("/v1/audio/transcriptions")

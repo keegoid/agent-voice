@@ -126,6 +126,12 @@ default.
     responses include `Server-Timing` model, queue, synthesis, and encoding
     phases plus `X-Agent-Voice-Audio-Seconds` and `X-Agent-Voice-Segments`.
   - returns HTTP 500 if the model generates no audio or if generation fails.
+- `POST /v1/audio/turns`
+  - accepts English speech as raw `audio/pcm` (mono, 16 kHz, signed 16-bit
+    little-endian), advertised by `stt_turn_format` in health.
+  - returns JSON with one `text` string. No multipart parsing or temporary file.
+  - enforces the STT upload cap (413), rejects empty or partial samples (400)
+    and other content types (415) before loading Whisper.
 - `POST /v1/audio/transcriptions`
   - accepts multipart form data with:
     - `file`, required audio upload.

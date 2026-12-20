@@ -98,8 +98,7 @@ installs the Python runtime and MLX dependencies, then launchd starts the local
 server. The server downloads and loads
 `mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16` the first time
 `/v1/audio/speech` needs generation, and
-`mlx-community/whisper-large-v3-mlx` the first time `/v1/audio/transcriptions`
-needs transcription. `/v1/health` stays cheap and does not load either model.
+`mlx-community/whisper-large-v3-mlx` on the first transcription request. `/v1/health` stays cheap and does not load either model.
 When the MLX checkpoint lacks processor files, `mlx-audio` loads the matching
 `openai/whisper-large-v3` processor. Once the models and processor are cached,
 set `HF_HUB_OFFLINE=1` to run without Hub access.
@@ -273,7 +272,19 @@ Before encoding, generated waveforms are
 sanitized and peak-limited with `AGENT_VOICE_TTS_PEAK_LIMIT` (default `0.98`).
 The generation watchdog is reported in health as `tts_watchdog_seconds`.
 
-Transcription:
+### Conversational input
+
+Voice-only users need no extra setup. Whisper loads on demand and shares
+the MLX worker with speech generation, so a turn can wait for active synthesis.
+Check for `stt_turn_format: "pcm_s16le_16000_mono"` in `GET /v1/health`
+without loading either model.
+
+For English voice turns, POST raw 16 kHz mono signed 16-bit little-endian PCM
+to `/v1/audio/turns` with `Content-Type: audio/pcm`. The response is a single
+JSON object with a `text` string. The server handles this path in memory.
+Send files with headers (including WAV) to the multipart endpoint below.
+
+### File transcription
 
 ```bash
 curl -fsS http://127.0.0.1:8880/v1/audio/transcriptions \
