@@ -17,6 +17,8 @@ dependencies = [
 
 [project.optional-dependencies]
 mlx = [
+    # Blaizzy/mlx-audio redirects to this same GitHub repository (ID 895253710).
+    # Pin the merge of #1325 for Whisper processor resolution.
     "mlx-audio @ git+https://github.com/Neywa-Labs/mlx-audio.git@f457c31ba67f0c03d3af7d9cfa72077e2a8fa9fa",
 ]
 
