@@ -100,12 +100,12 @@ server. The server downloads and loads
 `/v1/audio/speech` needs generation, and
 `mlx-community/whisper-large-v3-mlx` the first time `/v1/audio/transcriptions`
 needs transcription. `/v1/health` stays cheap and does not load either model.
-The Whisper MLX repository does not ship the processor metadata that
-`mlx-audio` expects, so the server also loads the small
-`openai/whisper-large-v3` processor on first transcription.
+When the MLX checkpoint lacks processor files, `mlx-audio` loads the matching
+`openai/whisper-large-v3` processor. Once the models and processor are cached,
+set `HF_HUB_OFFLINE=1` to run without Hub access.
 `AGENT_VOICE_STT_PROCESSOR_ID` can override that processor repository for local
-experiments; treat it as trust-sensitive because it controls Hugging Face model
-loading.
+experiments. A custom processor loads after the upstream attempt. Use only
+trusted repositories.
 
 Speech generation defaults to `AGENT_VOICE_TTS_MAX_TOKENS=1200`. There is no
 request character cap; inputs longer than `AGENT_VOICE_TTS_MAX_SEGMENT_CHARS`

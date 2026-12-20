@@ -1388,21 +1388,27 @@ def test_transcription_rejects_unsupported_model_without_loading(monkeypatch: py
     assert response.status_code == 400
 
 
-def test_stt_loader_attaches_fallback_whisper_processor(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("processor", ["upstream", None])
+@pytest.mark.parametrize("override", [False, True])
+def test_stt_loader_processor(
+    monkeypatch: pytest.MonkeyPatch, processor: str | None, override: bool
+) -> None:
     import sys
     import types
 
     import agent_voice.server as server
 
+    processor_id = "custom/processor" if override else server.DEFAULT_STT_PROCESSOR_ID
+    monkeypatch.setattr(server, "STT_PROCESSOR_ID", processor_id)
+
     class FakeModel:
-        _processor = None
+        _processor = processor
 
     class FakeProcessor:
         @staticmethod
         def from_pretrained(model_id: str, **kwargs: Any) -> str:
-            assert model_id == server.STT_PROCESSOR_ID
-            assert kwargs == {"local_files_only": True}
-            return "processor"
+            assert override and model_id == "custom/processor"
+            return "custom"
 
     fake_mlx_audio = types.ModuleType("mlx_audio")
     fake_stt = types.ModuleType("mlx_audio.stt")
@@ -1418,9 +1424,12 @@ def test_stt_loader_attaches_fallback_whisper_processor(monkeypatch: pytest.Monk
     monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
     monkeypatch.delenv("AGENT_VOICE_DISABLE_MODEL_LOAD", raising=False)
 
-    model = server._load_stt_model()
-
-    assert model._processor == "processor"
+    if processor is None and not override:
+        with pytest.raises(RuntimeError, match="Failed to load Whisper processor"):
+            server._load_stt_model()
+    else:
+        model = server._load_stt_model()
+        assert model._processor == ("custom" if override else processor)
 
 
 def test_known_loader_noise_is_suppressed(caplog: pytest.LogCaptureFixture) -> None:
@@ -1445,7 +1454,10 @@ def test_known_loader_noise_is_suppressed(caplog: pytest.LogCaptureFixture) -> N
 
     assert server._QWEN_TRANSFORMERS_CONFIG_WARNING not in caplog.text
     assert "unrelated transformers warning" in caplog.text
-    assert [str(warning.message) for warning in caught] == ["unrelated user warning"]
+    assert [str(warning.message) for warning in caught] == [
+        "Could not load WhisperProcessor: missing preprocessor_config.json.",
+        "unrelated user warning",
+    ]
 
 
 def test_huggingface_loader_noise_defaults_are_quiet() -> None:

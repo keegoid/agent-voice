@@ -18,7 +18,6 @@ import sys
 import tempfile
 import threading
 import time
-import warnings
 import wave
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, is_dataclass
@@ -40,7 +39,8 @@ TTS_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16"
 STT_MODEL_ID = "mlx-community/whisper-large-v3-mlx"
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
-STT_PROCESSOR_ID = os.getenv("AGENT_VOICE_STT_PROCESSOR_ID", "openai/whisper-large-v3")
+DEFAULT_STT_PROCESSOR_ID = "openai/whisper-large-v3"
+STT_PROCESSOR_ID = os.getenv("AGENT_VOICE_STT_PROCESSOR_ID") or DEFAULT_STT_PROCESSOR_ID
 TTS_MAX_TOKENS = int(os.getenv("AGENT_VOICE_TTS_MAX_TOKENS") or "1200")
 TTS_GENERATION_ATTEMPTS = int(os.getenv("AGENT_VOICE_TTS_GENERATION_ATTEMPTS") or "2")
 TTS_MAX_SEGMENT_CHARS = int(os.getenv("AGENT_VOICE_TTS_MAX_SEGMENT_CHARS") or "2400")
@@ -154,7 +154,6 @@ _pronunciation_cache_rules: list[tuple[re.Pattern[str], str]] = []
 _QWEN_TRANSFORMERS_CONFIG_WARNING = (
     "You are using a model of type `qwen3_tts` to instantiate a model of type ``."
 )
-_MLX_WHISPER_PROCESSOR_WARNING = r"Could not load WhisperProcessor: .*"
 
 
 class AudioFormatError(RuntimeError):
@@ -209,14 +208,7 @@ def _suppress_known_loader_noise():
     transformers_filter = _MessagePrefixFilter(_QWEN_TRANSFORMERS_CONFIG_WARNING)
     transformers_logger.addFilter(transformers_filter)
     try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=_MLX_WHISPER_PROCESSOR_WARNING,
-                category=UserWarning,
-                module=r"mlx_audio\.stt\.models\.whisper\.whisper",
-            )
-            yield
+        yield
     finally:
         transformers_logger.removeFilter(transformers_filter)
 
@@ -305,33 +297,16 @@ def _load_stt_model():
     print(f"Loading STT model {STT_MODEL_ID}...")
     with _suppress_known_loader_noise():
         model = mlx_stt_load_model(STT_MODEL_ID)
-    _ensure_stt_processor(model)
+    # mlx-audio handles missing processor files, but only warns on failure.
+    # Fail before caching an unusable model so a later request can retry.
+    if STT_PROCESSOR_ID != DEFAULT_STT_PROCESSOR_ID:
+        from transformers import WhisperProcessor
+
+        model._processor = WhisperProcessor.from_pretrained(STT_PROCESSOR_ID)
+    if getattr(model, "_processor", None) is None:
+        raise RuntimeError(f"Failed to load Whisper processor {STT_PROCESSOR_ID}")
     print(f"STT model loaded in {time.perf_counter() - started:.1f}s")
     return model
-
-
-def _ensure_stt_processor(model: Any) -> None:
-    """Attach the Hugging Face Whisper processor when the MLX repo omits it."""
-    if getattr(model, "_processor", None) is not None:
-        return
-    try:
-        from transformers import WhisperProcessor
-    except Exception as exc:  # pragma: no cover - depends on optional runtime
-        raise RuntimeError(
-            "Transformers WhisperProcessor is not installed; run the installer or install the mlx extra"
-        ) from exc
-    try:
-        model._processor = _load_stt_processor(WhisperProcessor)
-    except Exception as exc:  # pragma: no cover - depends on network/cache state
-        raise RuntimeError(f"Failed to load Whisper processor {STT_PROCESSOR_ID}") from exc
-
-
-def _load_stt_processor(processor_class: Any) -> Any:
-    """Prefer cached processor metadata; fall back to Hub download for first use."""
-    try:
-        return processor_class.from_pretrained(STT_PROCESSOR_ID, local_files_only=True)
-    except Exception:
-        return processor_class.from_pretrained(STT_PROCESSOR_ID)
 
 
 def generate_audio(
