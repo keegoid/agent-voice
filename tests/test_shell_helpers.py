@@ -674,6 +674,7 @@ def _make_git_source_with_installer(tmp_path: Path) -> Path:
             set -euo pipefail
             mkdir -p "$AGENT_VOICE_HOME"
             printf '%s\n' "$@" > "$AGENT_VOICE_HOME/install-args.txt"
+            printf '%s\n' "${UV_PYTHON:-unset}" > "$AGENT_VOICE_HOME/install-uv-python.txt"
             """
         ).lstrip(),
         encoding="utf-8",
@@ -711,6 +712,24 @@ def test_sync_installed_records_manifest_and_uses_noninteractive_install(tmp_pat
     assert manifest["repo"] == str(source)
     assert manifest["commit"] == subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     assert manifest["dirty"] is False
+
+
+def test_sync_installed_pins_uv_python_for_the_installer(tmp_path: Path) -> None:
+    helper = require_executable("sync-installed")
+    source = _make_git_source_with_installer(tmp_path)
+    state = tmp_path / "state"
+    env = {k: v for k, v in os.environ.items() if k != "UV_PYTHON"}
+
+    result = subprocess.run(
+        [str(helper), "--source-dir", str(source), "--state-dir", str(state), "--no-verify"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        env=env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (state / "install-uv-python.txt").read_text(encoding="utf-8").strip() == "3.13"
 
 
 def test_sync_installed_refuses_dirty_source_without_override(tmp_path: Path) -> None:

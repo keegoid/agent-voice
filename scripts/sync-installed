@@ -10,8 +10,12 @@ DRY_RUN=0
 ALLOW_DIRTY=0
 VERIFY=1
 RUN_TESTS=0
-TEST_COMMAND="uv run pytest -q"
+TEST_COMMAND="uv run --extra mlx pytest -q"
 FROM_REF=""
+
+# mlx only ships wheels for cp312-cp314; keep uv off newer system Pythons for the
+# tests and the installer alike (same pin as setup/setup.sh).
+export UV_PYTHON="${UV_PYTHON:-3.13}"
 
 usage() {
   cat <<'USAGE'
@@ -23,7 +27,7 @@ Options:
   --from REF             Require HEAD to equal REF before syncing
   --allow-dirty          Allow installing from a dirty source tree
   --test                 Run the default test command before installing
-  --test-command CMD     Command used by --test (default: uv run pytest -q)
+  --test-command CMD     Command used by --test (default: uv run --extra mlx pytest -q)
   --no-verify            Skip /v1/health verification after install
   --dry-run              Print actions without modifying installed files
 USAGE
