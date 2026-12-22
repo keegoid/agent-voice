@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 import wave
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 from typing import Any
@@ -94,7 +94,18 @@ NOTIFY_OSASCRIPT_TIMEOUT_SECONDS = float(os.getenv("AGENT_VOICE_NOTIFY_OSASCRIPT
 NOTIFY_DEFAULT_CORS_ORIGIN = "http://localhost"
 SPEAK_SPOOL_POLL_SECONDS = float(os.getenv("AGENT_VOICE_SPEAK_SPOOL_POLL_SECONDS") or "0.5")
 
-app = FastAPI(title="agent-voice", version="0.3.0")
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    _start_speak_spool_worker()
+    try:
+        yield
+    finally:
+        _stop_speak_spool_worker()
+
+
+app = FastAPI(title="agent-voice", version="0.3.0", lifespan=_lifespan)
 _tts_model = None
 _stt_model = None
 _tts_model_lock = threading.Lock()
@@ -1432,7 +1443,6 @@ def _speak_spool_worker() -> None:
         _drain_speak_spool_once()
 
 
-@app.on_event("startup")
 def _start_speak_spool_worker() -> None:
     global _speak_spool_thread
 
@@ -1445,7 +1455,6 @@ def _start_speak_spool_worker() -> None:
     _speak_spool_thread.start()
 
 
-@app.on_event("shutdown")
 def _stop_speak_spool_worker() -> None:
     _speak_spool_stop.set()
 
