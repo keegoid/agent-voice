@@ -93,6 +93,7 @@ NOTIFY_PLAYBACK_GRACE_SECONDS = float(os.getenv("AGENT_VOICE_NOTIFY_PLAYBACK_GRA
 NOTIFY_OSASCRIPT_TIMEOUT_SECONDS = float(os.getenv("AGENT_VOICE_NOTIFY_OSASCRIPT_TIMEOUT_SECONDS") or "5")
 NOTIFY_DEFAULT_CORS_ORIGIN = "http://localhost"
 SPEAK_SPOOL_POLL_SECONDS = float(os.getenv("AGENT_VOICE_SPEAK_SPOOL_POLL_SECONDS") or "0.5")
+SPEAK_SPOOL_STOP_JOIN_SECONDS = 5.0
 
 
 
@@ -1449,6 +1450,11 @@ def _start_speak_spool_worker() -> None:
     if not _speak_spool_enabled():
         return
     if _speak_spool_thread and _speak_spool_thread.is_alive():
+        if _speak_spool_stop.is_set():
+            raise RuntimeError(
+                "Speech spool worker is still stopping; wait for its current drain "
+                "to finish before restarting this application."
+            )
         return
     _speak_spool_stop.clear()
     _speak_spool_thread = threading.Thread(target=_speak_spool_worker, name="agent-voice-speak-spool", daemon=True)
@@ -1457,6 +1463,11 @@ def _start_speak_spool_worker() -> None:
 
 def _stop_speak_spool_worker() -> None:
     _speak_spool_stop.set()
+    thread = _speak_spool_thread
+    if thread and thread.is_alive() and thread is not threading.current_thread():
+        # A model call cannot safely be interrupted here. Bound shutdown's wait;
+        # startup refuses to reuse this worker if it is still draining afterward.
+        thread.join(timeout=SPEAK_SPOOL_STOP_JOIN_SECONDS)
 
 
 def _notify_health() -> dict[str, Any]:

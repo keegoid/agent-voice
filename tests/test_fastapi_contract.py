@@ -421,6 +421,98 @@ def test_speak_spool_uses_existing_notification_audio_path(
     assert not request_path.exists()
 
 
+def test_lifespan_starts_and_stops_speak_spool_worker_across_restarts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import agent_voice.server as server
+
+    monkeypatch.setenv("AGENT_VOICE_SPOOL_DIR", str(tmp_path / "spool"))
+    monkeypatch.setattr(server, "_drain_speak_spool_once", lambda: None)
+
+    for _ in range(2):
+        with TestClient(server.app):
+            thread = server._speak_spool_thread
+            assert thread is not None and thread.is_alive()
+            assert not server._speak_spool_stop.is_set()
+        assert server._speak_spool_stop.is_set()
+        assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("exceptional_shutdown", [False, True])
+def test_lifespan_refuses_restart_until_timed_out_spool_worker_exits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, exceptional_shutdown: bool
+) -> None:
+    import agent_voice.server as server
+
+    entered = threading.Event()
+    release = threading.Event()
+    stop = threading.Event()
+    drains: list[None] = []
+    normal_join_seconds = server.SPEAK_SPOOL_STOP_JOIN_SECONDS
+
+    def blocked_drain() -> None:
+        drains.append(None)
+        entered.set()
+        assert release.wait(5), "test did not release its synthetic drain"
+
+    monkeypatch.setenv("AGENT_VOICE_SPOOL_DIR", str(tmp_path / "spool"))
+    monkeypatch.setenv("AGENT_VOICE_SPEAK_SPOOL_ENABLED", "1")
+    monkeypatch.setattr(server, "_speak_spool_stop", stop)
+    monkeypatch.setattr(server, "_speak_spool_thread", None)
+    monkeypatch.setattr(server, "SPEAK_SPOOL_POLL_SECONDS", 0.001)
+    monkeypatch.setattr(server, "SPEAK_SPOOL_STOP_JOIN_SECONDS", 0.01)
+    monkeypatch.setattr(server, "_drain_speak_spool_once", blocked_drain)
+    worker = None
+    try:
+        try:
+            with TestClient(server.app):
+                worker = server._speak_spool_thread
+                assert worker is not None and entered.wait(2)
+                join = worker.join
+                timeouts: list[float | None] = []
+
+                def record_join(timeout: float | None = None) -> None:
+                    timeouts.append(timeout)
+                    join(timeout=timeout)
+
+                monkeypatch.setattr(worker, "join", record_join)
+                if exceptional_shutdown:
+                    raise ValueError("synthetic lifespan failure")
+        except ValueError as exc:
+            assert exceptional_shutdown and str(exc) == "synthetic lifespan failure"
+
+        assert timeouts == [0.01]
+        assert worker.is_alive() and stop.is_set()
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="spool worker is still stopping"):
+                with TestClient(server.app):
+                    pytest.fail("startup must not succeed without a usable spool worker")
+            assert server._speak_spool_thread is worker
+            assert stop.is_set() and worker.is_alive()
+            assert len(drains) == 1  # no competing worker, no resumed drain
+
+        release.set()
+        join(timeout=2)
+        assert not worker.is_alive()
+        monkeypatch.setattr(server, "SPEAK_SPOOL_STOP_JOIN_SECONDS", normal_join_seconds)
+        for _ in range(2):
+            with TestClient(server.app):
+                replacement = server._speak_spool_thread
+                assert replacement is not worker and replacement.is_alive()
+                assert not stop.is_set()
+                server._start_speak_spool_worker()  # active startup remains idempotent
+                assert server._speak_spool_thread is replacement
+            assert stop.is_set() and not replacement.is_alive()
+    finally:
+        release.set()
+        stop.set()
+        if worker is not None:
+            worker.join(timeout=2)
+        current = server._speak_spool_thread
+        if current is not None and current is not worker:
+            current.join(timeout=2)
+
+
 def test_speak_spool_scan_errors_do_not_escape(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
