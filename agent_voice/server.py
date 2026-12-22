@@ -1450,6 +1450,11 @@ def _start_speak_spool_worker() -> None:
     if not _speak_spool_enabled():
         return
     if _speak_spool_thread and _speak_spool_thread.is_alive():
+        if _speak_spool_stop.is_set():
+            raise RuntimeError(
+                "Speech spool worker is still stopping; wait for its current drain "
+                "to finish before restarting this application."
+            )
         return
     _speak_spool_stop.clear()
     _speak_spool_thread = threading.Thread(target=_speak_spool_worker, name="agent-voice-speak-spool", daemon=True)
@@ -1460,7 +1465,8 @@ def _stop_speak_spool_worker() -> None:
     _speak_spool_stop.set()
     thread = _speak_spool_thread
     if thread and thread.is_alive() and thread is not threading.current_thread():
-        # Let an in-flight drain finish so a restart never sees a stopping worker as alive.
+        # A model call cannot safely be interrupted here. Bound shutdown's wait;
+        # startup refuses to reuse this worker if it is still draining afterward.
         thread.join(timeout=SPEAK_SPOOL_STOP_JOIN_SECONDS)
 
 
