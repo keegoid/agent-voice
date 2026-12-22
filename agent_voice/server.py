@@ -106,7 +106,7 @@ async def _lifespan(_app: FastAPI):
         _stop_speak_spool_worker()
 
 
-app = FastAPI(title="agent-voice", version="0.3.0", lifespan=_lifespan)
+app = FastAPI(title="agent-voice", version="0.4.0", lifespan=_lifespan)
 _tts_model = None
 _stt_model = None
 _tts_model_lock = threading.Lock()
