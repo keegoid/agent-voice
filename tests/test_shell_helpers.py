@@ -239,9 +239,9 @@ class MockPaperclipServer:
                     payload = {
                         "id": "agent-1",
                         "companyId": "company-1",
-                        "name": "keegoid-codex",
+                        "name": "review-agent",
                         "role": "reviewer",
-                        "title": "Codex PR Owner",
+                        "title": "PR Reviewer",
                     }
                 elif self.path == "/api/companies/company-1":
                     payload = {"id": "company-1", "name": "DEVELOPMENT", "issuePrefix": "DEV"}
@@ -297,7 +297,7 @@ def test_agent_speak_resolves_paperclip_speaker_label_from_api(tmp_path: Path) -
         )
 
     assert result.returncode == 0, result.stderr
-    assert capture.read_text(encoding="utf-8").strip() == "DEV keegoid-codex. opening the PR"
+    assert capture.read_text(encoding="utf-8").strip() == "DEV review-agent. opening the PR"
     assert "/api/agents/me" in server.requests
     assert "/api/companies/company-1" in server.requests
 
