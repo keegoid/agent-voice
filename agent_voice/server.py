@@ -93,6 +93,7 @@ NOTIFY_PLAYBACK_GRACE_SECONDS = float(os.getenv("AGENT_VOICE_NOTIFY_PLAYBACK_GRA
 NOTIFY_OSASCRIPT_TIMEOUT_SECONDS = float(os.getenv("AGENT_VOICE_NOTIFY_OSASCRIPT_TIMEOUT_SECONDS") or "5")
 NOTIFY_DEFAULT_CORS_ORIGIN = "http://localhost"
 SPEAK_SPOOL_POLL_SECONDS = float(os.getenv("AGENT_VOICE_SPEAK_SPOOL_POLL_SECONDS") or "0.5")
+SPEAK_SPOOL_STOP_JOIN_SECONDS = 5.0
 
 
 
@@ -1457,6 +1458,10 @@ def _start_speak_spool_worker() -> None:
 
 def _stop_speak_spool_worker() -> None:
     _speak_spool_stop.set()
+    thread = _speak_spool_thread
+    if thread and thread.is_alive() and thread is not threading.current_thread():
+        # Let an in-flight drain finish so a restart never sees a stopping worker as alive.
+        thread.join(timeout=SPEAK_SPOOL_STOP_JOIN_SECONDS)
 
 
 def _notify_health() -> dict[str, Any]:

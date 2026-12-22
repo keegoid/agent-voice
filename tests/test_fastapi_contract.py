@@ -421,6 +421,23 @@ def test_speak_spool_uses_existing_notification_audio_path(
     assert not request_path.exists()
 
 
+def test_lifespan_starts_and_stops_speak_spool_worker_across_restarts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import agent_voice.server as server
+
+    monkeypatch.setenv("AGENT_VOICE_SPOOL_DIR", str(tmp_path / "spool"))
+    monkeypatch.setattr(server, "_drain_speak_spool_once", lambda: None)
+
+    for _ in range(2):
+        with TestClient(server.app):
+            thread = server._speak_spool_thread
+            assert thread is not None and thread.is_alive()
+            assert not server._speak_spool_stop.is_set()
+        assert server._speak_spool_stop.is_set()
+        assert not thread.is_alive()
+
+
 def test_speak_spool_scan_errors_do_not_escape(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
