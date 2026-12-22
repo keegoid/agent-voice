@@ -114,10 +114,10 @@ grep -Fq 'no exclamation marks' "$CLAUDE_INSTRUCTIONS"
 grep -Fq '`[NR-CASEWORK VOICE]` reminder' "$CLAUDE_INSTRUCTIONS"
 [[ "$(/usr/bin/stat -f '%Lp' "$CLAUDE_INSTRUCTIONS")" == "640" ]]
 
-AGENT_NAME="Fig"
-STARTUP_PHRASE="Alone, code. Synced, the Figment!"
+AGENT_NAME="Avery"
+STARTUP_PHRASE="Ready to help."
 write_claude_instructions
-grep -Fq '`Fig here.`' "$CLAUDE_INSTRUCTIONS"
+grep -Fq '`Avery here.`' "$CLAUDE_INSTRUCTIONS"
 ! grep -Fq 'Claude Code here.' "$CLAUDE_INSTRUCTIONS"
 ! grep -Fq 'Startup phrase:' "$CLAUDE_INSTRUCTIONS"
 [[ "$(grep -Fxc "$CLAUDE_BLOCK_BEGIN" "$CLAUDE_INSTRUCTIONS")" -eq 1 ]]
@@ -129,7 +129,7 @@ jq -e --arg prefix "$startup_prefix" '
   [.hooks.SessionStart[] | select(.matcher == "startup")] as $s
   | ($s | length) == 1
   and ($s[0].hooks[0].command | startswith($prefix))
-  and ($s[0].hooks[0].command | contains("Alone, code. Synced, the Figment!"))
+  and ($s[0].hooks[0].command | contains("Ready to help."))
   and ($s[0].hooks[0].command | endswith("|| true"))
   and ([.hooks.SessionStart[].hooks[] | select(.command == "existing-session-hook")] | length == 1)
 ' "$CLAUDE_SETTINGS" >/dev/null
@@ -240,7 +240,7 @@ printf '%s\n' "import { PULSE_BASE } from '../LIFEOS/PULSE/endpoint';" 'postInte
 printf '%s\n' "import { PULSE_BASE } from '../../LIFEOS/PULSE/endpoint';" 'fetch(`${PULSE_BASE}/notify`)' >"$C/hooks/handlers/VoiceNotification.ts"
 printf '%s\n' 'import { PULSE_BASE } from "../LIFEOS/PULSE/endpoint";' 'fetch(`${PULSE_BASE}/voice/stop`)' >"$C/hooks/VoiceMode.hook.ts"
 printf '%s\n' '# LifeOS routing table' '<!-- agent-voice-setup:claude-begin -->' 'old voice block' '<!-- agent-voice-setup:claude-end -->' >"$C/CLAUDE.md"
-printf '%s\n' '{"env":{"KEEP":"1"},"daidentity":{"name":"Fig","startupCatchphrase":"old"},"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"AGENT_VOICE_SPEAK_LOCK_WAIT_SECONDS=10 \"'"$lifeos_root"'/home/.local/bin/agent-speak\" '"'"'hi'"'"' >/dev/null 2>&1 || true"}]}]}}' >"$C/settings.json"
+printf '%s\n' '{"env":{"KEEP":"1"},"daidentity":{"name":"Avery","startupCatchphrase":"old"},"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"AGENT_VOICE_SPEAK_LOCK_WAIT_SECONDS=10 \"'"$lifeos_root"'/home/.local/bin/agent-speak\" '"'"'hi'"'"' >/dev/null 2>&1 || true"}]}]}}' >"$C/settings.json"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$lifeos_root/home/.local/bin/agent-speak"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$*" >>"$LAUNCHCTL_LOG"' >"$lifeos_root/fake-bin/launchctl"
 chmod 755 "$lifeos_root/home/.local/bin/agent-speak" "$lifeos_root/fake-bin/launchctl"
@@ -254,7 +254,7 @@ lifeos_enabled
 LIFEOS_MODE="off"; ! lifeos_enabled
 LIFEOS_MODE="auto"
 SELECTED_VOICE="fig_warm_deadpan"
-STARTUP_PHRASE="Alone, code. Synced, the Figment!"
+STARTUP_PHRASE="Ready to help."
 configure_claude >/dev/null
 
 # CLAUDE.md belongs to LifeOS: the old block is gone, the rest is kept.
@@ -263,7 +263,7 @@ grep -Fxq '# LifeOS routing table' "$CLAUDE_INSTRUCTIONS"
 # settings: shim URL and catchphrase set, plain-mode startup hook removed, other keys kept.
 jq -e '
   .env.KEEP == "1" and .env.LIFEOS_VOICE_URL == "http://127.0.0.1:31339"
-  and .daidentity.name == "Fig" and .daidentity.startupCatchphrase == "Alone, code. Synced, the Figment!"
+  and .daidentity.name == "Avery" and .daidentity.startupCatchphrase == "Ready to help."
   and ([.hooks.SessionStart[]? | select(.matcher == "startup")] | length) == 0
 ' "$CLAUDE_SETTINGS" >/dev/null
 # shim installed and its plist carries the selected voice.
@@ -298,7 +298,7 @@ if lifeos_check >/dev/null 2>&1; then echo "check passed a regressed bridge" >&2
 printf '%s\n' 'import { PULSE_BASE } from "../LIFEOS/PULSE/endpoint";' 'fetch(`${PULSE_BASE}/voice/stop`)' >"$CLAUDE_DIR/hooks/VoiceMode.hook.ts"
 TEST
 
-# The install manifest keeps the keys agent-pr-flow reads and names the real install.
+# The install manifest records source metadata and names the real install.
 HOME="$lifeos_root/home" TMPDIR="$lifeos_root/tmp" SETUP_PATH="$SETUP" bash <<'TEST'
 set -euo pipefail
 source "$SETUP_PATH"

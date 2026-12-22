@@ -92,7 +92,7 @@ Useful options:
 ./setup/setup.sh --dry-run
 ./setup/setup.sh --no-play
 ./setup/setup.sh --voice chesapeake_balanced_female
-./setup/setup.sh --name Fig --startup-phrase "Alone, code. Synced, the Figment!"
+./setup/setup.sh --name Avery --startup-phrase "Ready to help."
 ./setup/setup.sh --service-mode session
 ./setup/setup.sh --service-mode foreground
 ./setup/setup.sh --no-claude
@@ -171,13 +171,13 @@ and optionally add a phrase spoken once at the start of each new session
 defaults. For automation:
 
 ```bash
-./setup/setup.sh --name Fig --startup-phrase "Alone, code. Synced, the Figment!"
+./setup/setup.sh --name Avery --startup-phrase "Ready to help."
 AGENT_VOICE_SETUP_NAME=Claudette ./setup/setup.sh
 ```
 
-With those options Claude says "Fig here." before each cue, and a
-`SessionStart` hook (matcher `startup`) speaks "Alone, code. Synced, the
-Figment!" (no name prefix) when a new session begins. The hook does not fire on
+With those options Claude says "Avery here." before each cue, and a
+`SessionStart` hook (matcher `startup`) speaks "Ready to help."
+(no name prefix) when a new session begins. The hook does not fire on
 resume, `/clear`, or compaction, and it never fails the session if speech is
 offline. Re-run setup to change either; the managed block in
 `~/.claude/CLAUDE.md` and the startup hook in `~/.claude/settings.json` are

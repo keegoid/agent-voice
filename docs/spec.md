@@ -142,7 +142,7 @@ default.
       These are best-effort pass-through options to the installed MLX runtime;
       unsupported options are ignored after a server-side log line.
     - legacy `frame_threshold` and `prefill_step_size` fields are accepted for
-      old PAI/Fig callers but hidden from the schema and not forwarded to MLX
+      older clients but hidden from the schema and not forwarded to MLX
       Whisper v1 because the current runtime rejects them.
   - rejects unsupported models with HTTP 400 before loading STT.
   - rejects uploads larger than `AGENT_VOICE_MAX_STT_UPLOAD_BYTES` before

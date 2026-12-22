@@ -1528,7 +1528,7 @@ def test_transcription_returns_buffered_ndjson_from_mock_model(monkeypatch: pyte
             assert "verbose" not in kwargs
             assert "frame_threshold" not in kwargs
             assert "prefill_step_size" not in kwargs
-            return [{"text": "hello fig", "language": language}, FakeChunk()]
+            return [{"text": "hello agent", "language": language}, FakeChunk()]
 
     monkeypatch.setattr(server, "get_stt_model", lambda: FakeSttModel())
     client = TestClient(locate_fastapi_app())
@@ -1549,7 +1549,7 @@ def test_transcription_returns_buffered_ndjson_from_mock_model(monkeypatch: pyte
     assert response.headers["content-type"].startswith("application/x-ndjson")
     lines = [json.loads(line) for line in response.text.splitlines() if line.strip()]
     assert len(lines) == 2
-    assert lines[0]["text"] == "hello fig"
+    assert lines[0]["text"] == "hello agent"
     assert lines[0]["language"] == "en"
     assert lines[1]["text"] == " final"
     assert lines[1]["is_final"] is True

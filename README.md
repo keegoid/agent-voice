@@ -169,7 +169,7 @@ agent-voice uninstall
 `agent-speak "message"` is intentionally safe: if the server is offline, it
 logs and exits successfully so the calling task can continue.
 When `agent-speak` runs inside Paperclip with `PAPERCLIP_*` runtime variables,
-it prepends a concise speaker label such as `DEV CEO` or `DEV keegoid-codex`
+it prepends a concise speaker label such as `DEV CEO` or `DEV review-agent`
 to the spoken text. Set `AGENT_VOICE_SPEAKER_LABEL` to override that label, or
 `AGENT_VOICE_SPEAKER_LABEL_ENABLED=0` to disable prefixing.
 To avoid stale audio backlog, concurrent `agent-speak` calls wait up to five
@@ -299,7 +299,7 @@ be `mlx-community/whisper-large-v3-mlx`; short aliases are rejected so callers d
 not accidentally invoke a different local model. Advanced generation knobs are
 passed through to the installed MLX runtime when supported and ignored with a
 server-side log line when that runtime does not accept them.
-Legacy PAI/Fig fields `frame_threshold` and `prefill_step_size` are accepted for
+Legacy client fields `frame_threshold` and `prefill_step_size` are accepted for
 compatibility but are not forwarded to the current MLX Whisper runtime.
 
 Public voices:
@@ -365,20 +365,26 @@ See [docs/hermes.md](docs/hermes.md) for restore options and extra flags such as
 
 ## Development
 
-```bash
-uv sync --group dev
-uv run pytest -q
-uv run uvicorn agent_voice.server:app --host 127.0.0.1 --port 8880
-```
-
-Agent-authored branch, PR, and review work should go through the shared
-Keegoid workflow helper instead of hand-rolled git/GitHub commands:
+On macOS Apple Silicon, use Python 3.13 and the MLX extra for the full test suite:
 
 ```bash
-agent-pr-flow begin --actor codex --branch <slug>
-agent-pr-flow commit --actor codex --all --message "<message>"
-agent-pr-flow publish --actor codex --title "<title>" --body-file <file>
+uv sync --python 3.13 --extra mlx --group dev
+uv run --python 3.13 --extra mlx pytest -q
 ```
+
+For setup changes, also run `bash setup/tests/test_setup.sh`.
+
+To run a development server alongside an installed service, use a separate port:
+
+```bash
+uv run --python 3.13 --extra mlx uvicorn agent_voice.server:app --host 127.0.0.1 --port 8881
+```
+
+Use a topic branch and standard Git/GitHub commands, or your preferred
+contributor tools. Fork the repository if you need push access and commit with
+your configured identity. Open a pull request through GitHub or `gh pr create`.
+Include a description of the change and the checks you ran. See
+[AGENT_GUIDE.md](AGENT_GUIDE.md) for contributor instructions.
 
 After a PR is merged and local `main` is synced, update the installed launchd
 runtime from the checked-out source with:
@@ -391,12 +397,6 @@ The sync command refuses dirty source trees by default, runs the installer
 non-interactively, writes `~/.agent-voice/install-manifest.json`, restarts via
 the installer, and verifies `/v1/health`. The installer keeps the installed
 default voice and service choice, so syncing never resets them.
-
-For real local speech generation, install the MLX extra:
-
-```bash
-uv sync --extra mlx --group dev
-```
 
 ## License
 

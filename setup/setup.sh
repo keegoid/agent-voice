@@ -282,7 +282,7 @@ select_agent_identity() {
       IFS= read -r AGENT_NAME || AGENT_NAME=""
     fi
     if [[ -z "$STARTUP_PHRASE_SET" ]]; then
-      printf '%s' "Spoken startup phrase, e.g. Alone, code. Synced, the Figment! [none]: "
+      printf '%s' "Spoken startup phrase, e.g. Ready to help. [none]: "
       IFS= read -r STARTUP_PHRASE || STARTUP_PHRASE=""
     fi
   fi
@@ -429,8 +429,8 @@ install_agent_voice() {
 }
 
 # Records what is actually installed. Same keys sync-installed writes (repo,
-# branch, commit, dirty, synced_at), which agent-pr-flow reads to flag install
-# drift; repo is this agent-voice checkout and commit is the HEAD that was
+# branch, commit, dirty, synced_at) for tracking installed source versions;
+# repo is this agent-voice checkout and commit is the HEAD that was
 # installed, so new commits not yet installed show up as drift.
 write_install_manifest() {
   local manifest="$STATE_DIR/install-manifest.json" temp remote
