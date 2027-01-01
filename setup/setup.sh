@@ -624,41 +624,27 @@ write_claude_instructions() {
     cat <<EOF
 ## Local voice progress protocol
 
-Use \`$helper\` for best-effort spoken progress cues through the local
-agent-voice server and the \`$SELECTED_VOICE\` Qwen3-TTS voice. Voice is
-operator telemetry, never the task: if speech is offline, continue working.
+Use \`$helper\` for best-effort spoken cues (voice \`$SELECTED_VOICE\`). Voice is
+telemetry, never the task: if speech fails, keep working. Start every message
+with \`$speaker\`.
 
-Every spoken message must begin with \`$speaker\` so the speaker is clear away
-from the screen.
+Delivery: dry, composed, and clipped. Result first, then stop. No cheerleading
+openers, no exclamation marks, no restating the task. Specific numbers; flat
+uncertainty.
 
-Delivery: dry, composed, and clipped. Lead with the result, then stop. At most
-one quiet dry observation per cue, only when it sharpens the point. No
-cheerleading openers ("Great", "Sure", "Absolutely"), no exclamation marks, and
-no restating the task back. Plain words, specific numbers, flat uncertainty when
-the facts are missing.
+Speak before: substantive exploration or edits (intent and why, one sentence);
+risky, user-visible, long-running, irreversible, external or expensive actions
+(the concrete action); and the final response (outcome, verification, residual
+risk, one to three sentences). Skip tiny read-only commands.
 
-Speak at these moments:
+Call the helper in the foreground with one quoted argument; it detaches itself.
+Never use run_in_background, since a finished background task wakes the session
+with a spurious turn.
 
-- Before substantive exploration or edits: one sentence with intent and why.
-- Before risky, user-visible, long-running, irreversible, external, or expensive
-  actions: say the concrete action about to happen.
-- Before the final response: give a useful one-to-three-sentence outcome,
-  verification, and residual risk or next step. Close on the outcome, with one
-  dry line at most, never a pleasantry.
-
-Keep cues concise and specific. Do not narrate tiny read-only commands. Invoke
-the helper directly with one quoted message argument; do not wait for playback
-or treat a speech failure as a task failure. The helper already detaches and
-returns immediately, so run it in the foreground. Never set run_in_background:
-a background task completing after the turn ends wakes the session with a
-spurious extra turn.
-
-Stand down when a plugin owns speech for the session. If the context carries an
-\`[NR-CASEWORK VOICE]\` reminder or an \`NR_CASEWORK_VOICE:\` cue contract, the
-session is an nr-casework support case: do not call this helper at all, and
-follow that plugin's voice rules instead. Its helper redacts customer data and
-its Stop hook already speaks the turn-end cue, so speaking here as well doubles
-the closing summary and bypasses that redaction.
+Stand down when a plugin owns speech. If context carries an
+\`[NR-CASEWORK VOICE]\` reminder or an \`NR_CASEWORK_VOICE:\` cue contract, this is
+an nr-casework case: do not call this helper. That plugin redacts customer data
+and its Stop hook already speaks the turn-end cue.
 EOF
     printf '%s\n' "$CLAUDE_BLOCK_END"
   } >"$rendered"
